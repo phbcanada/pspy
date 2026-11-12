@@ -1,6 +1,5 @@
-#!/usr/bin/python -O
-
-import curses, curses.ascii, os, signal, sys, time, traceback, mytty, subprocess
+import curses, curses.ascii, os, signal, sys, time, traceback
+from . import mytty
 
 _dbg = None
 
@@ -14,7 +13,41 @@ def DEBUG(string):
 
 _ttysave = []
 _window  = None
-_kUseSubProcess = False
+
+
+# Signals Python changes from their defaults. A child inherits "ignored"
+# across exec, so without resetting these, pipelines like `yes | head`
+# report "Broken pipe" and Ctrl-C would not stop child processes.
+_kChildSignals = [ signal.SIGINT, signal.SIGQUIT, signal.SIGPIPE, signal.SIGXFSZ ]
+
+def _runChild( argv ):
+	"""Run argv and wait for it, the way system(3) does: the child gets
+	default signal handling, while pspy ignores SIGINT/SIGQUIT until the
+	child exits, so Ctrl-C goes to the child and pspy keeps running.
+	Returns the exit code (negative signal number if the child was killed)."""
+	saved = { s: signal.signal(s, signal.SIG_IGN) for s in (signal.SIGINT, signal.SIGQUIT) }
+	try:
+		pid = os.fork()
+		if pid == 0:
+			try:
+				for s in _kChildSignals:
+					signal.signal(s, signal.SIG_DFL)
+				os.execvp(argv[0], argv)
+			except BaseException as e:
+				os.write(2, f'pspy: cannot run {argv[0]}: {e}\n'.encode(errors='replace'))
+			finally:
+				os._exit(127)
+
+		while True:
+			try:
+				(_, status) = os.waitpid(pid, 0)
+				break
+			except InterruptedError:
+				continue
+		return os.waitstatus_to_exitcode(status)
+	finally:
+		for s, handler in saved.items():
+			signal.signal(s, handler)
 
 def concatenate( strings ):
 	sum = ''
@@ -126,13 +159,15 @@ class screen:
 		self.__myColWidth	= 1
 		self.__myNColumns	= 1
 		self.__myPageEnd	= 0
-		self.__myResized	= False
 		self.__myRunning	= True
 		self.__myCursor		= (2, 0)
 		self.__myMessage	= None
 		self.__myLost		= False
 
-		signal.signal( signal.SIGWINCH, self.__resize )
+		# Don't install a SIGWINCH handler here: it would replace the one
+		# ncurses installs in initscr(), and then ncurses never learns the
+		# new size. ncurses reports resizes as curses.KEY_RESIZE from getch(),
+		# which spy maps to handleResize().
 
 
 	def __del__( self ):
@@ -247,13 +282,10 @@ class screen:
 				delattr(self, name)
 
 
-	def __resize( self, sig, trace ):
-		# print( "RESIZE" ); sys.stdout.flush(); time.sleep(1)
-		self.handleResize()
-
-
 	def handleResize( self ):
-		self.__myResized = True
+		# ncurses has already updated the window size by the time
+		# KEY_RESIZE arrives; recompute the column layout and redraw.
+		self.__myModified = True
 		self.damaged()
 		return True
 
@@ -292,9 +324,9 @@ class screen:
 	# spawnArgv has the option of bypassing the shell and trying to execute the
 	# specified target directly:
 	def spawnArgv( self, argv ):
-		return subprocess.call( argv )
+		return _runChild( argv )
 
-	
+
 	# spawnCommand must run a shell in order to pick up aliases and such
 	def spawnCommand( self, cmd, dopause=True, doecho=False ):
 		status = 0
@@ -305,30 +337,12 @@ class screen:
 			sys.stdout.write('\n')
 			sys.stdout.flush()
 
-		save = signal.signal(signal.SIGQUIT, signal.SIG_IGN);
 		try:
-			argv = [self.SHELL, "-c", cmd]
-			# print( 'Spawn: %s' % argv[0] ); sys.stdout.flush()
-			if _kUseSubProcess:
-				status = subprocess.call( argv, executable=self.SHELL )
-			else:
-				pid = os.fork()
-				if pid == 0:
-					try:
-						signal.signal(signal.SIGQUIT, signal.SIG_DFL)
-						os.execvp(argv[0], argv)
-						self.error(f'execvp {argv[0]} failed.')
-					finally:
-						os._exit(1)
-				else:
-					(pid, status) = os.waitpid(pid, 0)
-		except KeyboardInterrupt:
-			status = 1
+			status = _runChild( [self.SHELL, "-c", cmd] )
 		except:
 			self.ouch()
 			status = 2
 
-		signal.signal(signal.SIGQUIT, save)
 		self.pop()
 		if dopause:
 			self.pause()
@@ -427,7 +441,9 @@ class screen:
 	def rows( self ):
 		global _window
 		(h, w) = _window.getmaxyx()
-		return h-4
+		# Keep at least one row so paging maths can't divide by zero
+		# in a very short terminal.
+		return max(1, h-4)
 
 
 	def cols( self ):
@@ -888,14 +904,13 @@ class screen:
 
 	def runInputLoop( self, callback ):
 		self.__myRunning = True
-		self.__myResized = False
 		ch = "start"
 
 		self.onStart()
 		# Always refit on startup because of window resizes
 		self.__fitnew()
 
-		while self.__myRunning and not self.__myResized:
+		while self.__myRunning:
 			noredraw = self.__myNoRedraw
 			if not noredraw:
 				self.redraw()
@@ -903,7 +918,7 @@ class screen:
 			ch = self.read()
 			self.__myNoRedraw = False
 
-			if not self.__myResized and ch  and  callable( callback ):
+			if ch  and  callable( callback ):
 				self.__myRunning = callback( ch, noredraw )
 
 			if noredraw:

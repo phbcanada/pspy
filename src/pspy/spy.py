@@ -1,9 +1,7 @@
-#!/usr/bin/python -O
+import signal, os, json, shlex, sys, shutil, time, curses, curses.ascii
 
-import signal, os, json, sys, shutil, time, curses
-
-from directory	import *
-from listeditor	import *
+from .directory import *
+from .listeditor import *
 
 _dbg = None
 
@@ -299,8 +297,10 @@ class spy:
 
 
 	def __readEnvironment( self ):
-		if hasattr(os, 'getlogin'):
+		try:
 			self.__myUser = os.getlogin()
+		except OSError:
+			pass	# No controlling terminal; keep the default
 
 		vars = [ \
 			("USER",		os.getenv('LOGNAME')),
@@ -758,7 +758,9 @@ class spy:
 
 		target = self.getInput(prompt, None, False)
 		if target:
-			cmd = '%s %% "%s"' % (self.MOVE, target)
+			# Expand ~ and $VARS ourselves, then quote, so any target name is safe:
+			target = shlex.quote( self.__myScreen.expand(target) )
+			cmd = '%s %% %s' % (self.MOVE, target)
 			cmd = self.expandFiles(cmd)
 
 			self.__myScreen.tobottomline()
@@ -783,7 +785,9 @@ class spy:
 
 		target = self.getInput(prompt, None, False)
 		if target:
-			cmd = '%s %% "%s"' % (self.COPY, target)
+			# Expand ~ and $VARS ourselves, then quote, so any target name is safe:
+			target = shlex.quote( self.__myScreen.expand(target) )
+			cmd = '%s %% %s' % (self.COPY, target)
 			cmd = self.expandFiles(cmd)
 
 			self.__myScreen.tobottomline()
@@ -872,7 +876,7 @@ class spy:
 
 		print( "\r\n%d %s emptied from trash" % (count, ["Files", "File"][int(count == 1)]) )
 		if left > 0:
-			print("\r\n {left} files remain in trash directory: {trashdir}")
+			print(f"\r\n {left} files remain in trash directory: {trashdir}")
 
 		if ok:
 			os.rmdir(trashdir)
@@ -991,7 +995,7 @@ class spy:
 			self.__myScreen.putmsg('Inventory:')
 			self.__myScreen.tobottomline()
 			self.__myScreen.refresh()
-			self.runExternalCommand( "(cd %s; /bin/ls -lA)" % takedir, False )
+			self.runExternalCommand( "(cd %s; /bin/ls -lA)" % shlex.quote(takedir), False )
 		except:
 			self.__myScreen.ouch()
 			self.__myScreen.pause()
@@ -1181,7 +1185,7 @@ class spy:
 
 #============================================================
 
-import screen
+from . import screen
 
 _spy = None
 

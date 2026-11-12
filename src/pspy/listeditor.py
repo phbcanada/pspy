@@ -1,5 +1,3 @@
-#!/usr/bin/python -O
-
 import	os, sys, time
 
 _dbg = None
@@ -222,7 +220,7 @@ class ListEditor:
 #============================================================
 
 if __name__ == '__main__':
-	import screen
+	from . import screen
 
 	result = None
 

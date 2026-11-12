@@ -1,6 +1,4 @@
-#!/usr/bin/python -O
-
-import	fnmatch, os, sys, traceback
+import	fnmatch, os, shlex, subprocess, sys, traceback
 
 _extensionMap = { \
 	'.jpg'		: "image",
@@ -54,7 +52,9 @@ class direntry:
 		return self.text
 
 	def arg( self ):
-		return "\'" + self.text + "\'"
+		# Quoted for use in a shell command line. shlex.quote handles names
+		# containing quotes, spaces, $ and other shell metacharacters.
+		return shlex.quote(self.text)
 
 	def prefix( self ):
 		return '%c%c' % (self.__myFlag, self.__myPick)
@@ -66,9 +66,6 @@ class direntry:
 
 	def display( self ):
 		return str(self)
-
-	def compare( self, other ):
-		return cmp( self.text, other.text )
 
 	def classify( self ):
 		# First look at the file extension:
@@ -89,19 +86,17 @@ class direntry:
 			return "notfile"
 
 		# Finally use the "file" command:
+		# (no shell, so any filename is safe; "--" stops names starting
+		# with "-" being read as options):
 		try:
-			cmdstring = "file -b -I %s" % myname
-			cmd = os.popen( cmdstring )
-			if cmd:
-				result = cmd.readlines()
-				cmd.close()
-
-				if len(result) > 0: 
-					mime = result[0].split('/')
-					return mime[0]
-		except:
-			ouch()
-			return "unknown"
+			result = subprocess.run( ["file", "-b", "-I", "--", myname],
+					capture_output=True, text=True )
+			mime = result.stdout.strip()
+			if result.returncode == 0 and '/' in mime:
+				return mime.split('/')[0]
+		except OSError:
+			pass
+		return "unknown"
 
 #======================================================================
 
@@ -114,11 +109,8 @@ class directory:
 		self.setDir(path)
 
 
-	def __nonzero__( self ):
-		return self.__myPath and os.path.isdir( self.__myPath )
-
 	def __bool__( self ):
-		return self.__myPath and os.path.isdir( self.__myPath )
+		return bool(self.__myPath) and os.path.isdir( self.__myPath )
 
 	def setClient( self, whom ):
 		self.__myClient = whom
@@ -129,10 +121,6 @@ class directory:
 
 
 	def setDir( self, path ):
-		if len(path) > 1  and  path[1] == ':':
-			path[1] = path[0]
-			path[0] = '/'
-
 		if path:
 			path = os.path.abspath(path)
 
@@ -347,8 +335,8 @@ class directory:
 		return len(self.__myContents[0]) + len(self.__myContents[1])
 
 
-	def __setitem__( self, key ):
-		raise typeError
+	def __setitem__( self, key, value ):
+		raise TypeError("directory contents are read-only")
 
 
 	def __getitem__( self, key ):
@@ -392,11 +380,11 @@ class directory:
 
 
 	def pick( self, i, state ):
-		return self[i].pick(i, state)
+		return self[i].pick(state)
 
 
-	def toggle( self, i, state ):
-		return self[i].pick(i, not self.picked(i))
+	def toggle( self, i ):
+		return self[i].toggle()
 
 
 	def getPicked( self ):

@@ -1,38 +1,32 @@
-SHELL   = /bin/tcsh
-FILES   =  \
-	__init__.py \
-	directory.py \
-	listeditor.py \
-	mytty.py \
-	screen.py \
-	spy.py
+# pipx gives pspy its own virtualenv and puts the `pspy` command in
+# ~/.local/bin. The install is editable, so source changes take effect
+# without reinstalling, and Homebrew Python upgrades no longer break it
+# (run `make reinstall` if pipx ever complains about a missing interpreter).
 
-OTHERS = \
-	Makefile \
-	TO_DO.txt \
-	pspy
+OLD_BIN = /opt/homebrew/bin/pspy
+OLD_LIB = /opt/homebrew/lib/python3.12/site-packages
 
-MODULE = pspy
-SCRIPT = pspy
-PYTHONLIB = /opt/homebrew/lib/python3.12/site-packages
-BINDIR	  = /opt/homebrew/bin
+.PHONY: default run install reinstall uninstall uninstall-old
 
-default:	what
+default:
+	@echo "Try: make run          (run from source, no install)"
+	@echo "     make install      (install the pspy command with pipx)"
+	@echo "     make uninstall-old (remove the old 2024 Homebrew install)"
 
-what: 
-	-@echo "Try: make install"
-	-@echo " or: make backup"
+run:
+	PYTHONPATH=src python3 -m pspy
 
 install:
-	if ( -d $(PYTHONLIB)/$(MODULE) ) rm -rf $(PYTHONLIB)/$(MODULE)
-	echo "$(MODULE)" >$(PYTHONLIB)/$(MODULE).pth
-	mkdir $(PYTHONLIB)/$(MODULE)
-	cp $(FILES) $(PYTHONLIB)/$(MODULE)
-	@rm -f $(BINDIR)/$(SCRIPT)
-	cp $(SCRIPT) $(BINDIR)
-	chmod 555 $(BINDIR)/$(SCRIPT)
+	pipx install --editable .
 
+reinstall:
+	pipx reinstall pspy
 
-backup:
-	-mkdir Backups
-	(set file=`date '+Backups/pspy_%Y_%m_%d.tar.gz'`; tar cvzf $$file $(FILES) $(OTHERS))
+uninstall:
+	pipx uninstall pspy
+
+# The previous Makefile copied files into Python 3.12's site-packages
+# and /opt/homebrew/bin. That copy no longer runs and shadows the new one.
+uninstall-old:
+	rm -f $(OLD_BIN)
+	rm -rf $(OLD_LIB)/pspy $(OLD_LIB)/pspy.pth
