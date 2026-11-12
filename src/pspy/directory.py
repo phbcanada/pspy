@@ -1,425 +1,425 @@
-import	fnmatch, os, shlex, subprocess, sys, traceback
+import  fnmatch, os, shlex, subprocess, sys, traceback
 
 _extensionMap = { \
-	'.jpg'		: "image",
-	'.jpeg'		: "image",
-	'.gif'		: "image",
-	'.tif'		: "image",
-	'.tiff'		: "image",
-	'.png'		: "image",
-	'.txt'		: "text",
-	'.cpp'		: "text",
-	'.h'		: "text",
-	'.c'		: "text",
-	'.html'		: "text",
-	'.php'		: "text",
-	'.css'		: "text",
-	'.pl'		: "text",
-	'.py'		: "text",
-	'.bat'		: "text" }
+    '.jpg'      : "image",
+    '.jpeg'     : "image",
+    '.gif'      : "image",
+    '.tif'      : "image",
+    '.tiff'     : "image",
+    '.png'      : "image",
+    '.txt'      : "text",
+    '.cpp'      : "text",
+    '.h'        : "text",
+    '.c'        : "text",
+    '.html'     : "text",
+    '.php'      : "text",
+    '.css'      : "text",
+    '.pl'       : "text",
+    '.py'       : "text",
+    '.bat'      : "text" }
 
 def ouch():
-	(etype, evalue, tb) = sys.exc_info()[:3]
-	print( "\nException: ", etype, evalue )
-	traceback.print_tb(tb)
+    (etype, evalue, tb) = sys.exc_info()[:3]
+    print( "\nException: ", etype, evalue )
+    traceback.print_tb(tb)
 
 
 class direntry:
-	def __init__( self, text, isdir, pick=False ):
-		self.text = str(text)
-		self.__myFlag = ' *'[bool(isdir)]
-		self.__myPick = ' +'[bool(pick)]
-		self.__myCurr = False
+    def __init__( self, text, isdir, pick=False ):
+        self.text = str(text)
+        self.__myFlag = ' *'[bool(isdir)]
+        self.__myPick = ' +'[bool(pick)]
+        self.__myCurr = False
 
-	def current( self, state=None ):
-		if isinstance(state, bool):
-			self.__myCurr = state
-		return self.__myCurr
+    def current( self, state=None ):
+        if isinstance(state, bool):
+            self.__myCurr = state
+        return self.__myCurr
 
-	def pick( self, state ):
-		self.__myPick = ' +'[bool(state)]
+    def pick( self, state ):
+        self.__myPick = ' +'[bool(state)]
 
-	def toggle( self ):
-		return self.pick(not self.picked())
+    def toggle( self ):
+        return self.pick(not self.picked())
 
-	def picked( self ):
-		return self.__myPick != ' '
+    def picked( self ):
+        return self.__myPick != ' '
 
-	def flag( self ):
-		return self.__myFlag
+    def flag( self ):
+        return self.__myFlag
 
-	def gettext( self ):
-		return self.text
+    def gettext( self ):
+        return self.text
 
-	def arg( self ):
-		# Quoted for use in a shell command line. shlex.quote handles names
-		# containing quotes, spaces, $ and other shell metacharacters.
-		return shlex.quote(self.text)
+    def arg( self ):
+        # Quoted for use in a shell command line. shlex.quote handles names
+        # containing quotes, spaces, $ and other shell metacharacters.
+        return shlex.quote(self.text)
 
-	def prefix( self ):
-		return '%c%c' % (self.__myFlag, self.__myPick)
+    def prefix( self ):
+        return '%c%c' % (self.__myFlag, self.__myPick)
 
-	name = gettext		# Synonym
+    name = gettext      # Synonym
 
-	def __str__( self ):
-		return '%c%c%s' % (self.__myFlag, self.__myPick, self.text)
+    def __str__( self ):
+        return '%c%c%s' % (self.__myFlag, self.__myPick, self.text)
 
-	def display( self ):
-		return str(self)
+    def display( self ):
+        return str(self)
 
-	def classify( self ):
-		# First look at the file extension:
-		myname = self.name()
-		(base, ext) = os.path.splitext( myname )
-		if ext:
-			type = _extensionMap.get( ext.lower() )
-			if type is not None:
-				return type
+    def classify( self ):
+        # First look at the file extension:
+        myname = self.name()
+        (base, ext) = os.path.splitext( myname )
+        if ext:
+            type = _extensionMap.get( ext.lower() )
+            if type is not None:
+                return type
 
-		# Next stat the file (note this assumes we are chdir'ed to 
-		# the containing directory):
-		if os.path.isdir( myname ):
-			return "directory"
+        # Next stat the file (note this assumes we are chdir'ed to 
+        # the containing directory):
+        if os.path.isdir( myname ):
+            return "directory"
 
-		# If it's not a file we can give up now.
-		if not os.path.isfile( myname ):
-			return "notfile"
+        # If it's not a file we can give up now.
+        if not os.path.isfile( myname ):
+            return "notfile"
 
-		# Finally use the "file" command:
-		# (no shell, so any filename is safe; "--" stops names starting
-		# with "-" being read as options):
-		try:
-			result = subprocess.run( ["file", "-b", "-I", "--", myname],
-					capture_output=True, text=True )
-			mime = result.stdout.strip()
-			if result.returncode == 0 and '/' in mime:
-				return mime.split('/')[0]
-		except OSError:
-			pass
-		return "unknown"
+        # Finally use the "file" command:
+        # (no shell, so any filename is safe; "--" stops names starting
+        # with "-" being read as options):
+        try:
+            result = subprocess.run( ["file", "-b", "-I", "--", myname],
+                    capture_output=True, text=True )
+            mime = result.stdout.strip()
+            if result.returncode == 0 and '/' in mime:
+                return mime.split('/')[0]
+        except OSError:
+            pass
+        return "unknown"
 
 #======================================================================
 
 class directory:
-	def __init__( self, path=None ):
-		self.__myContents = [[], []]
-		self.__myClient	  = None
-		self.__myInUpdate = False
-		self.__myError = "No Error"
-		self.setDir(path)
+    def __init__( self, path=None ):
+        self.__myContents = [[], []]
+        self.__myClient   = None
+        self.__myInUpdate = False
+        self.__myError = "No Error"
+        self.setDir(path)
 
 
-	def __bool__( self ):
-		return bool(self.__myPath) and os.path.isdir( self.__myPath )
+    def __bool__( self ):
+        return bool(self.__myPath) and os.path.isdir( self.__myPath )
 
-	def setClient( self, whom ):
-		self.__myClient = whom
+    def setClient( self, whom ):
+        self.__myClient = whom
 
 
-	def getClient( self ):
-		return self.__myClient
+    def getClient( self ):
+        return self.__myClient
 
 
-	def setDir( self, path ):
-		if path:
-			path = os.path.abspath(path)
+    def setDir( self, path ):
+        if path:
+            path = os.path.abspath(path)
 
-		self.__myPath = path
-		self.__myModTime = -1
-		self.__myDirSize = -1
-		self.__myContents[0] = []
-		self.__myContents[1] = []
-		self.__myStats = None
-		self.__myError = "Not updated"
-		self.__myCurrent = None
+        self.__myPath = path
+        self.__myModTime = -1
+        self.__myDirSize = -1
+        self.__myContents[0] = []
+        self.__myContents[1] = []
+        self.__myStats = None
+        self.__myError = "Not updated"
+        self.__myCurrent = None
 
 
-	def setCurrent( self, newcurrent ):
-		if newcurrent != self.__myCurrent:
-			if self.__myCurrent:
-				self.__myCurrent.current(False)
+    def setCurrent( self, newcurrent ):
+        if newcurrent != self.__myCurrent:
+            if self.__myCurrent:
+                self.__myCurrent.current(False)
 
-			self.__myCurrent = newcurrent
+            self.__myCurrent = newcurrent
 
-		if newcurrent in self:
-			self.__myCurrent.current(True)
-		
+        if newcurrent in self:
+            self.__myCurrent.current(True)
+        
 
-	def findCurrentIndex( self, index ):
-		while index >= 0:
-			try:
-				self.setCurrent( self[index] )
-				break
-			except:
-				index -= 1
+    def findCurrentIndex( self, index ):
+        while index >= 0:
+            try:
+                self.setCurrent( self[index] )
+                break
+            except:
+                index -= 1
 
-		if index < 0:
-			self.setCurrent( None )
+        if index < 0:
+            self.setCurrent( None )
 
 
-	def setCurrentIndex( self, index ):
-		try:
-			self.setCurrent( self[index] )
-		except:
-			#ouch()
-			self.setCurrent( None )
-
+    def setCurrentIndex( self, index ):
+        try:
+            self.setCurrent( self[index] )
+        except:
+            #ouch()
+            self.setCurrent( None )
+
 
-	def getCurrent( self ):
-		return self.__myCurrent
-
-
-	def getCurrentIndex( self ):
-		try:
-			return self.index( self.__myCurrent )
-		except:
-			pass
-		return -1
-
-
-	def getError( self ):
-		return self.__myError
-
-
-	def find( self, key ):
-		for entry in self:
-			if entry.name() == key:
-				self.setCurrent(entry)
-				return True
-
-		# Strict compare failed... try case insensitive...
-		key = key.lower()
-		for entry in self:
-			if entry.name().lower() == key:
-				self.setCurrent(entry)
-				return True
+    def getCurrent( self ):
+        return self.__myCurrent
+
+
+    def getCurrentIndex( self ):
+        try:
+            return self.index( self.__myCurrent )
+        except:
+            pass
+        return -1
+
+
+    def getError( self ):
+        return self.__myError
+
+
+    def find( self, key ):
+        for entry in self:
+            if entry.name() == key:
+                self.setCurrent(entry)
+                return True
+
+        # Strict compare failed... try case insensitive...
+        key = key.lower()
+        for entry in self:
+            if entry.name().lower() == key:
+                self.setCurrent(entry)
+                return True
 
-		return False
+        return False
 
 
-	def match( self, entry, pattern ):
-		return fnmatch.fnmatch( entry.name(), pattern )
+    def match( self, entry, pattern ):
+        return fnmatch.fnmatch( entry.name(), pattern )
 
 
-	def findPattern( self, pattern, reverse ):
-		if pattern:
-			# We want to be able to find entries that start with the
-			# given string so if there's no wildcard add one:
-			if not '*' in pattern:
-				pattern = pattern + '*'
-
-			if not reverse:
-				# We want to start the search at the item after the current one...
-				start = self.getCurrentIndex() + 1
-				reordered = self[start:] + self[:start]
-			else:
-				# We want to start the search at the item before the current one...
-				start = self.getCurrentIndex() - 1
-				reordered = self[start::-1] + self[:start:-1]
-
-			for entry in reordered:
-				if self.match( entry, pattern ):
-					self.setCurrent(entry)
-					return True
-		return False
-
-	
-
-	def modified( self ):
-		try:
-			if os.path.isdir( self.__myPath ):
-				stats = os.stat( self.__myPath )
-				self.__myStats = stats
-				self.__myError = "No Error"
-
-				return (stats.st_mtime > self.__myModTime) \
-					or (stats.st_size != self.__myDirSize)
-
-		except (OSError, TypeError):
-			self.__myError = "Stat %s failed" % self.__myPath
-			self.__myStats = None
-
-		# Can't stat so make it empty:
-		self.__myContents[0] = []
-		self.__myContents[1] = []
-		return False
-
-
-	def update( self ):
-		# Many methods call update to ensure that the directory is up to date.
-		# This includes some indirect methods invoked from here so we have to
-		# avoid recursive entry:
-		if not self.__myInUpdate and self.modified():
-			self.__myInUpdate = True
-			self.__myModTime = self.__myStats.st_mtime
-			self.__myDirSize = self.__myStats.st_size
-			try:
-				contents = os.listdir( self.__myPath )
-			except:
-				self.__myError = "Could not list contents of %s" % self.__myPath
-				contents = []
-
-			oldcurrent = self.getCurrent()
-			if oldcurrent:
-				oldname  = oldcurrent.name()
-				oldindex = self.getCurrentIndex()
-
-			self.__myContents[0] = []
-			self.__myContents[1] = []
-			for e in contents:
-				fullpath = os.path.join(self.__myPath, e)
-				isdir = os.path.isdir(fullpath)
-				self.__myContents[isdir].append(direntry(e, isdir))
-
-			self.__myContents[0].sort( key=lambda x: getattr(x, 'text') )
-			self.__myContents[1].sort( key=lambda x: getattr(x, 'text') )
-
-			if oldcurrent is not None:
-				if not self.find( oldname ):
-					self.findCurrentIndex( oldindex )
-			else:
-				self.setCurrentIndex( 0 )
-				
-			if  self.__myClient:
-				self.__myClient.update()
+    def findPattern( self, pattern, reverse ):
+        if pattern:
+            # We want to be able to find entries that start with the
+            # given string so if there's no wildcard add one:
+            if not '*' in pattern:
+                pattern = pattern + '*'
+
+            if not reverse:
+                # We want to start the search at the item after the current one...
+                start = self.getCurrentIndex() + 1
+                reordered = self[start:] + self[:start]
+            else:
+                # We want to start the search at the item before the current one...
+                start = self.getCurrentIndex() - 1
+                reordered = self[start::-1] + self[:start:-1]
+
+            for entry in reordered:
+                if self.match( entry, pattern ):
+                    self.setCurrent(entry)
+                    return True
+        return False
+
+    
+
+    def modified( self ):
+        try:
+            if os.path.isdir( self.__myPath ):
+                stats = os.stat( self.__myPath )
+                self.__myStats = stats
+                self.__myError = "No Error"
+
+                return (stats.st_mtime > self.__myModTime) \
+                    or (stats.st_size != self.__myDirSize)
+
+        except (OSError, TypeError):
+            self.__myError = "Stat %s failed" % self.__myPath
+            self.__myStats = None
+
+        # Can't stat so make it empty:
+        self.__myContents[0] = []
+        self.__myContents[1] = []
+        return False
+
+
+    def update( self ):
+        # Many methods call update to ensure that the directory is up to date.
+        # This includes some indirect methods invoked from here so we have to
+        # avoid recursive entry:
+        if not self.__myInUpdate and self.modified():
+            self.__myInUpdate = True
+            self.__myModTime = self.__myStats.st_mtime
+            self.__myDirSize = self.__myStats.st_size
+            try:
+                contents = os.listdir( self.__myPath )
+            except:
+                self.__myError = "Could not list contents of %s" % self.__myPath
+                contents = []
+
+            oldcurrent = self.getCurrent()
+            if oldcurrent:
+                oldname  = oldcurrent.name()
+                oldindex = self.getCurrentIndex()
+
+            self.__myContents[0] = []
+            self.__myContents[1] = []
+            for e in contents:
+                fullpath = os.path.join(self.__myPath, e)
+                isdir = os.path.isdir(fullpath)
+                self.__myContents[isdir].append(direntry(e, isdir))
+
+            self.__myContents[0].sort( key=lambda x: getattr(x, 'text') )
+            self.__myContents[1].sort( key=lambda x: getattr(x, 'text') )
+
+            if oldcurrent is not None:
+                if not self.find( oldname ):
+                    self.findCurrentIndex( oldindex )
+            else:
+                self.setCurrentIndex( 0 )
+                
+            if  self.__myClient:
+                self.__myClient.update()
 
-			self.__myInUpdate = False
+            self.__myInUpdate = False
 
 
-	def getPath( self ):
-		return self.__myPath
+    def getPath( self ):
+        return self.__myPath
 
-	name = getPath	# Synonym
+    name = getPath  # Synonym
 
 
-	def getName( self ):
-		return os.path.basename(self.__myPath)
+    def getName( self ):
+        return os.path.basename(self.__myPath)
 
 
-	path	= property( getPath, setDir )
-	title   = path		# Synonyms
-	__str__ = getPath
+    path    = property( getPath, setDir )
+    title   = path      # Synonyms
+    __str__ = getPath
 
 
-	def valid( self ):
-		self.update()
-		return self.__myStats != None
+    def valid( self ):
+        self.update()
+        return self.__myStats != None
 
-	"""
-	enter means chdir
-	"""
-	def enterDirectory( self ):
-		ok = True
-		try:
-			os.chdir( self.path )
-			self.update()
-		except Exception as e:
-			self.__myError = str(e)
-			ok = False
+    """
+    enter means chdir
+    """
+    def enterDirectory( self ):
+        ok = True
+        try:
+            os.chdir( self.path )
+            self.update()
+        except Exception as e:
+            self.__myError = str(e)
+            ok = False
 
-		return ok
+        return ok
 
-		
-	def dirs( self ):
-		self.update()
-		return map(direntry.display, self.__myContents[1])
+        
+    def dirs( self ):
+        self.update()
+        return map(direntry.display, self.__myContents[1])
 
 
-	def files( self ):
-		self.update()
-		return map(direntry.display, self.__myContents[0])
+    def files( self ):
+        self.update()
+        return map(direntry.display, self.__myContents[0])
 
-	
-	def __len__( self ):
-		self.update()
-		return len(self.__myContents[0]) + len(self.__myContents[1])
+    
+    def __len__( self ):
+        self.update()
+        return len(self.__myContents[0]) + len(self.__myContents[1])
 
 
-	def __setitem__( self, key, value ):
-		raise TypeError("directory contents are read-only")
+    def __setitem__( self, key, value ):
+        raise TypeError("directory contents are read-only")
 
 
-	def __getitem__( self, key ):
-		if isinstance(key, slice):
-			(b, e, i) = key.indices(len(self))
-			return [self[i] for i in range(b, e, i)]
+    def __getitem__( self, key ):
+        if isinstance(key, slice):
+            (b, e, i) = key.indices(len(self))
+            return [self[i] for i in range(b, e, i)]
 
-		i = int(key)
-		ndirs  = len(self.__myContents[1])
-		nfiles = len(self.__myContents[0])
-		max	= ndirs + nfiles
+        i = int(key)
+        ndirs  = len(self.__myContents[1])
+        nfiles = len(self.__myContents[0])
+        max = ndirs + nfiles
 
-		# An index of -1 is special. This returns a null directory entry.
-		if i == -1:
-			return direntry('', False);
+        # An index of -1 is special. This returns a null directory entry.
+        if i == -1:
+            return direntry('', False);
 
-		# print( "i=%d (%d, %d)" % (i, ndirs, nfiles) )
-		if i < -1  or  i >= max:
-			raise IndexError
+        # print( "i=%d (%d, %d)" % (i, ndirs, nfiles) )
+        if i < -1  or  i >= max:
+            raise IndexError
 
-		if i < ndirs:
-			return self.__myContents[1][i]
+        if i < ndirs:
+            return self.__myContents[1][i]
 
-		return self.__myContents[0][i - ndirs]
+        return self.__myContents[0][i - ndirs]
 
 
-	def __iter__( self ):
-		for i in range( len(self) ):
-			yield self[i]
+    def __iter__( self ):
+        for i in range( len(self) ):
+            yield self[i]
 
 
-	def index( self, member ):
-		for i in range(len(self)):
-			if self[i] is member:
-				return i
-		raise IndexError
+    def index( self, member ):
+        for i in range(len(self)):
+            if self[i] is member:
+                return i
+        raise IndexError
 
 
-	def picked( self, i ):
-		return self[i].picked()
+    def picked( self, i ):
+        return self[i].picked()
 
 
-	def pick( self, i, state ):
-		return self[i].pick(state)
+    def pick( self, i, state ):
+        return self[i].pick(state)
 
 
-	def toggle( self, i ):
-		return self[i].toggle()
+    def toggle( self, i ):
+        return self[i].toggle()
 
 
-	def getPicked( self ):
-		return [ x for x in self if x.picked() ]
+    def getPicked( self ):
+        return [ x for x in self if x.picked() ]
 
 
 #============================================================
 
 if __name__ == '__main__':
-	testit = directory(".")
+    testit = directory(".")
 
-	if len(sys.argv) > 1:
-		testit.setDir(sys.argv[1])
-	print( testit.dirs() )
-	print( '--------------------------' )
-	print( testit.files() )
-	print( '--------------------------' )
-	print( testit.path )
-	i=0
-	for d in testit:
-		d.pick( bool(i%2) )
-		i += 1
+    if len(sys.argv) > 1:
+        testit.setDir(sys.argv[1])
+    print( testit.dirs() )
+    print( '--------------------------' )
+    print( testit.files() )
+    print( '--------------------------' )
+    print( testit.path )
+    i=0
+    for d in testit:
+        d.pick( bool(i%2) )
+        i += 1
 
-	print( "String:", str(testit) )
-	print( "Length:", len(testit) )
+    print( "String:", str(testit) )
+    print( "Length:", len(testit) )
 
-	for d in testit:
-		print( d )
+    for d in testit:
+        print( d )
 
-	print( [ x.name() for x in testit.getPicked() ] )
+    print( [ x.name() for x in testit.getPicked() ] )
 
-	for x in testit.getPicked():
-		testit.setCurrent( x )
-		assert( testit.getCurrent() == x )
-		assert( testit.getCurrentIndex() >= 0 )
-		print( testit.getCurrentIndex() )
+    for x in testit.getPicked():
+        testit.setCurrent( x )
+        assert( testit.getCurrent() == x )
+        assert( testit.getCurrentIndex() >= 0 )
+        print( testit.getCurrentIndex() )
 
-	print( "dir[-1] = %s" % testit[-1].text )
+    print( "dir[-1] = %s" % testit[-1].text )

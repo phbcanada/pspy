@@ -2,8 +2,8 @@
 
 
 def main():
-	from .spy import bootstrap
-	bootstrap()
+    from .spy import bootstrap
+    bootstrap()
 
 
 # Old name for main(), kept for anything that still calls it.
