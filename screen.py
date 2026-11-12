@@ -1,0 +1,987 @@
+#!/usr/bin/python -O
+
+import curses, curses.ascii, os, signal, sys, time, traceback, mytty, subprocess
+
+_dbg = None
+
+def ENABLEDEBUG():
+	global _dbg
+	_dbg = open(".SCREEN.txt", "w")
+
+def DEBUG(string):
+	global _dbg
+	if _dbg: _dbg.write( string )
+
+_ttysave = []
+_window  = None
+_kUseSubProcess = False
+
+def concatenate( strings ):
+	sum = ''
+	for string in strings[:-1]:
+		sum += str(string) + ' '
+	sum += str(strings[-1])
+	return sum
+
+
+def _raw():
+	# Cygwin hack: delay raw mode to allow cooked output to drain.
+	# time.sleep(0.01)
+
+	DEBUG("_raw\n")
+	global _mode, _window
+
+	# Curses tty handling is fucked. Use the tty module directly...
+	mytty.setraw()
+
+	# In keypad mode, escape sequences for special keys
+	# (like the cursor keys) will be interpreted and
+	# a special value like curses.KEY_LEFT will be returned
+	if  _window:
+		_window.keypad(1)
+	_mode = _raw
+
+
+def _cooked():
+	DEBUG("_cooked\n")
+	global _mode, _window
+
+	if  _window:
+		_window.keypad(0)
+
+	mytty.set(_ttysave)
+	_mode = _cooked
+
+
+def _reset():
+	global _mode, _modes
+	DEBUG("_reset[%d]\n" % len(_modes))
+	_cooked()
+
+
+_mode  = _cooked
+_modes = []
+_ttysave = mytty.get()
+
+
+#===========================================================================
+
+
+
+def wrapper(func, *args, **kwds):
+	"""Wrapper function that initializes curses and calls another function,
+	restoring normal keyboard/screen behavior on error.
+	The callable object 'func' is then passed the main window '_window'
+	as its first argument, followed by any other arguments passed to
+	wrapper().
+	"""
+
+	try:
+		# Initialize curses
+		window=curses.initscr()
+
+		# Turn off echoing of keys, and enter cbreak mode,
+		# where no buffering is performed on keyboard input
+		curses.cbreak()
+		curses.noecho()
+		curses.typeahead(-1)
+
+		# In keypad mode, escape sequences for special keys
+		# (like the cursor keys) will be interpreted and
+		# a special value like curses.KEY_LEFT will be returned
+		window.keypad(1)
+
+		# Start color, too.  Harmless if the terminal doesn't have
+		# color; user can test with has_color() later on.  The try/catch
+		# works around a minor bit of over-conscientiousness in the curses
+		# module -- the error return from C start_color() is ignorable.
+		# try:
+		# 	curses.start_color()
+		# except:
+		# 	pass
+
+		return func(window, *args, **kwds)
+
+	finally:
+		_reset()
+		curses.nocbreak()
+		curses.echo()
+		curses.endwin()
+		
+
+#===========================================================================
+
+
+class screen:
+	def __init__( self ):
+		# ENABLEDEBUG()
+
+		self.__myContent	= None
+		self.__myPage		= -1
+		self.__myIndex		= -1
+		self.__myDamage		= True
+		self.__myNoRedraw	= False
+		self.__myModified	= False
+		self.__myNPages		= 0
+		self.__myColWidth	= 1
+		self.__myNColumns	= 1
+		self.__myPageEnd	= 0
+		self.__myResized	= False
+		self.__myRunning	= True
+		self.__myCursor		= (2, 0)
+		self.__myMessage	= None
+		self.__myLost		= False
+
+		signal.signal( signal.SIGWINCH, self.__resize )
+
+
+	def __del__( self ):
+		pass
+
+
+	def pushraw( self ):
+		global _mode, _modes
+		DEBUG("_pushraw[%d]\n" % len(_modes))
+		_modes.append(_mode)
+		_raw()
+
+		# Avoid side effect:
+		# if _mode == _cooked:
+		# 	self.damaged()
+
+
+	def pushcooked( self ):
+		global _mode, _modes
+		DEBUG("_pushcooked[%d]\n" % len(_modes))
+
+		# Avoid side effect:
+		# if _mode == _raw:
+		# 	_window.refresh()
+
+		_modes.append(_mode)
+		_cooked()
+
+
+	def pop( self ):
+		global _mode, _modes
+		DEBUG("_pop[%d]\n" % len(_modes))
+		if len(_modes) > 0:
+			mode = _modes.pop()
+			if callable(mode):
+				mode()
+
+	def refresh( self ):
+		global _window
+		_window.refresh()
+
+
+	def getmaxyx( self ):
+		global _window
+		return _window.getmaxyx()
+
+
+	def clrtoeol( self ):
+		global _window
+		_window.clrtoeol()
+
+
+	def clear( self ):
+		global _window
+		_window.clear()
+
+
+	def moveXY( self, x, y ):
+		global _window
+		_window.move(x, y)
+
+
+	def traceback( self ):
+		(etype, evalue, tb) = sys.exc_info()[:3]
+		print( "\nException: ", etype, evalue )
+		DEBUG( f'\nException: {etype}, {evalue}' )
+		traceback.print_tb(tb, file=_dbg)
+
+
+	def ouch( self ):
+		self.pushcooked()
+		self.traceback()
+		self.damaged()
+		self.pop()
+		self.pause()
+
+
+	def pause( self ):
+		global _mode, _window
+
+		# Cygwin hack required due to rxvt tty mode synchronization problems:
+		# time.sleep(0.05)
+
+#		if _mode == _cooked:
+#			print( "\n[Hit return to continue]", )
+#			sys.stdout.flush()
+#		else:
+
+		# assume we don't know where we are:
+		self.nowhere()
+		self.putmsg2("[Hit any key to continue]", True)
+		_window.refresh()
+
+		# self.readline(False)
+		self.delayRefresh()
+		
+
+	def __copyAttrs( self, source ):
+		# Give ourselves all the window attributes:
+		# Is there a better way to do this?
+		for name in dir( source ):
+			attr = getattr(source, name)
+			if callable(attr):
+				setattr(self, name, attr)
+
+
+	def __removeAttrs( self, source ):
+		# Remove all the window attributes:
+		# Is there a better way to do this?
+		for name in dir( source ):
+			if hasattr(self, name):
+				delattr(self, name)
+
+
+	def __resize( self, sig, trace ):
+		# print( "RESIZE" ); sys.stdout.flush(); time.sleep(1)
+		self.handleResize()
+
+
+	def handleResize( self ):
+		self.__myResized = True
+		self.damaged()
+		return True
+
+
+	def error( self, msg ):
+		global _window
+		(h, w) = _window.getmaxyx()
+		msg = 'error: ' + msg
+		DEBUG(f'error: {msg}')
+		try:
+			self.boldyx(h-1, w - len(msg) - 1, msg)
+		except Exception as e:
+			pass
+
+
+	def put( self, text ):
+		global _window
+		try:
+			# DEBUG(f'put: {text}')
+			_window.addstr(str(text))
+		except Exception as e:
+			DEBUG(f'put fail: {str(e)}')
+			self.error('put')
+
+
+	def putyx( self, y, x, text ):
+		global _window
+		try:
+			# DEBUG(f'putyx: {y}, {x}, {text}')
+			_window.addstr(y, x, str(text))
+		except Exception as e:
+			DEBUG(f'putyx fail: {str(e)}')
+			self.error('putxy')
+
+
+	# spawnArgv has the option of bypassing the shell and trying to execute the
+	# specified target directly:
+	def spawnArgv( self, argv ):
+		return subprocess.call( argv )
+
+	
+	# spawnCommand must run a shell in order to pick up aliases and such
+	def spawnCommand( self, cmd, dopause=True, doecho=False ):
+		status = 0
+		self.pushcooked()
+
+		if doecho:
+			sys.stdout.write(cmd)
+			sys.stdout.write('\n')
+			sys.stdout.flush()
+
+		save = signal.signal(signal.SIGQUIT, signal.SIG_IGN);
+		try:
+			argv = [self.SHELL, "-c", cmd]
+			# print( 'Spawn: %s' % argv[0] ); sys.stdout.flush()
+			if _kUseSubProcess:
+				status = subprocess.call( argv, executable=self.SHELL )
+			else:
+				pid = os.fork()
+				if pid == 0:
+					try:
+						signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+						os.execvp(argv[0], argv)
+						self.error(f'execvp {argv[0]} failed.')
+					finally:
+						os._exit(1)
+				else:
+					(pid, status) = os.waitpid(pid, 0)
+		except KeyboardInterrupt:
+			status = 1
+		except:
+			self.ouch()
+			status = 2
+
+		signal.signal(signal.SIGQUIT, save)
+		self.pop()
+		if dopause:
+			self.pause()
+		return status
+
+	
+	def expand( self, string ):
+		if string:
+			string = os.path.expanduser(string) 
+			string = os.path.expandvars(string) 
+		return string
+
+
+	def readline( self, expand ):
+		return self.readlineRaw( expand )
+
+
+	def readlineRaw( self, expand ):
+		global _window
+		inputText = []
+		l = 0
+		try:
+			_window.scrollok(True)
+			while True:
+				key = self.read()
+				if isinstance(key, int):
+					if key == 0 or key == 27:
+						return None
+
+					if key == curses.KEY_BACKSPACE or key == curses.ascii.BS or key == curses.ascii.DEL:
+						if l <= 0:
+							return None
+
+						self.put('\b \b')
+						_window.refresh()
+
+						l -= 1
+						inputText.pop(l)
+						continue
+
+					if key < 0 or key > 255:
+						continue
+
+					key = chr(key)
+
+				if isinstance(key, str) and len(key) == 1:
+					if key == '\n' or key == '\r':
+						break;
+
+					if ord(key) == 0 or ord(key) == 27:
+						return None
+
+				self.put(key)
+				_window.refresh()
+				inputText.append(key)
+				l += 1
+
+			result = ''
+			for c in inputText:
+				result += c
+
+			return result
+
+		finally:
+			_window.scrollok(False)
+
+
+	def readlineCooked( self, expand ):
+		self.pushcooked()
+		inputText = sys.stdin.readline()
+		if not inputText:
+			self.stop()		# EOF!!!
+		else:
+			inputText = inputText.rstrip("\r\n")
+
+		DEBUG("readlineCooked: %s\n" % inputText)
+		self.pop()
+
+		if inputText and expand:
+			inputText = self.expand(inputText)
+		return inputText
+
+
+	def read( self ):
+		global _window
+		ch = 0
+		try:
+			# ch = self.getkey()
+			ch = _window.getch()
+		except curses.error as what:
+			self.error(str(what))
+
+		return ch
+
+
+	def rows( self ):
+		global _window
+		(h, w) = _window.getmaxyx()
+		return h-4
+
+
+	def cols( self ):
+		return self.__myNColumns
+
+
+	def pages( self ):
+		return self.__myNPages
+
+
+	def page( self ):
+		return self.__myPage
+
+
+	def max( self ):
+		return len( self.__myContent )
+
+
+	def boldyx( self, y, x, text ):
+		global _window
+		_window.standout()
+		try:
+			# DEBUG(f'boldyx: {y}, {x}, {text}')
+			_window.addstr(y, x, str(text))
+		except Exception as e:
+			DEBUG(f'boldyx fail: {str(e)}')
+			self.error('highlight')
+		_window.standend()
+
+	highlight = boldyx
+
+	def bold( self, text ):
+		global _window
+		_window.standout()
+		self.put(str(text))
+		_window.standend()
+
+
+	def nowhere( self ):
+		# Current cursor position unknown:
+		curses.setsyx(-1, -1)
+		self.__myLost = True
+
+
+	def tocmdline( self ):
+		global _window
+		(h, w) = _window.getmaxyx()
+		_window.move(h-2, 0)
+
+
+	def cmdline( self ):
+		global _window
+		self.tocmdline()
+		_window.clrtobot()
+
+
+	def tobottomline( self ):
+		global _window
+		if not self.__myLost:
+			(h, w) = _window.getmaxyx()
+			_window.move(h-1, 0)
+		else:
+			# Minor hack, try to get to the next line:
+			_window.scrollok(True)
+			self.put('\n')
+			_window.scrollok(False)
+
+
+	def defermsg( self, msg ):
+		self.__myMessage = msg
+
+
+	def putmsg( self, msg, bold=False ):
+		global _window
+		(h, w) = _window.getmaxyx()
+		if self.__myLost:
+			_window.move(h-1, 0)
+		else:
+			_window.move(h-2, 0)
+
+		_window.clrtobot()
+		if bold:
+			self.bold(msg)
+		else:
+			self.put(msg)
+
+
+	def putmsg2( self, msg, bold=False ):
+		global _window
+		(h, w) = _window.getmaxyx()
+		_window.move(h-1, 0)
+		_window.clrtobot()
+		if bold:
+			self.bold(msg)
+		else:
+			self.put(msg)
+
+
+	def puthead( self, msg = None ):
+		global _window
+		# (h, w) = _window.getmaxyx()
+		_window.move(1, 0)
+		_window.clrtoeol()
+		if msg:
+			self.put(msg)
+
+
+	def putdbg( self, msg ):
+		global _window
+		(h, w) = _window.getmaxyx()
+		self.putyx(1, w - len(msg), msg)
+
+
+	def find( self, key ):
+		if self.__myContent.find( key ):
+			self.__getIndex()
+
+
+	def findPattern( self, pattern, reverse ):
+		if self.__myContent.findPattern( pattern, reverse ):
+			self.__getIndex()
+			return True
+		return False
+	
+
+	def __fitpage( self ):
+		if self.page() < (self.pages() - 1):
+			self.__myPageEnd = self.nperpage
+		else:
+			self.__myPageEnd = self.max() % self.nperpage
+			if  self.__myPageEnd == 0:
+				self.__myPageEnd = self.nperpage
+
+
+	def __nperpage( self ):
+		return self.cols() * self.rows()
+
+	nperpage = property( __nperpage )
+
+
+	def __fitnew( self ):
+		global _window
+		(h, w) = _window.getmaxyx()
+
+		if self.__myContent is None:
+			return
+
+		n = len( self.__myContent )
+		maxw  = 1
+		for i in self.__myContent:
+			l = len(str(i))
+			if l > maxw:
+				maxw = l
+
+		# Filename wider than screen?
+		if  maxw > (w-3):
+			maxw = w - 3
+
+		self.__myColWidth = maxw + 3
+		self.__myNColumns = int(w / self.__myColWidth)
+		if  self.__myNColumns == 0:
+			self.__myNColumns = 1
+		self.__myNPages = int(n / self.nperpage) + int((n % self.nperpage) > 0)
+
+		self.__myModified = False
+
+		# Figure out what the current index should be:
+		self.__getIndex()
+		self.damaged()
+
+
+	# Callback method for implicit content changes.
+	def update( self ):
+		self.__myModified = True
+		self.damaged()
+		# self.__fitnew()
+		# if hasattr(self.__myContent, 'getCurrentIndex'):
+		# 	self.puthead("CHANGED %d / %d" % (self.getCurrentIndex(), self.getContent().getCurrentIndex()))
+
+
+	def setContent( self, contents ):
+		DEBUG(f'setContent: {contents}')
+		self.__myContent = contents
+		self.__myModified = True
+
+
+	def getContent( self ):
+		return self.__myContent
+		
+#--------------------------------------------------------------------------
+
+	def pageUp( self ):
+		if self.page() > 0:
+			self.__setIndex(self.__myIndex, self.__myPage - 1)
+		return True
+
+		
+	def pageDown( self ):
+		if self.page() < (self.pages() - 1):
+			self.__setIndex(self.__myIndex, self.__myPage + 1)
+		return True
+
+
+	def first( self ):
+		self.__setIndex(0, 0)
+		return True
+		
+
+	def last( self ):
+		self.__setIndex(self.__myPageEnd, self.__myNPages)
+		return True
+		
+
+	def moveUp( self ):
+		i = self.__myIndex
+
+		if (i % self.rows()) == 0:
+			i = min(self.__myPageEnd, i + self.rows())
+		i -= 1
+		self.__setIndex(i, self.__myPage)
+		return True
+
+
+	def moveDown( self ):
+		i = self.__myIndex
+		i += 1
+		if (i == self.__myPageEnd) or ((i % self.rows()) == 0):
+			i -= 1
+			i -= i % self.rows()
+
+		self.__setIndex(i, self.__myPage)
+		return True
+
+
+	def moveLeft( self ):
+		i = self.__myIndex
+		i -= self.rows()
+		if  i < 0:
+			i += (self.rows()*self.cols())
+			while i >= self.__myPageEnd:
+				i -= self.rows()
+		self.__setIndex(i, self.__myPage)
+		return True
+
+
+	def moveRight( self ):
+		i = self.__myIndex
+		i += self.rows()
+		if i >= self.__myPageEnd:
+			i -= (self.rows()*self.cols())
+			while i < 0:
+				i += self.rows()
+		self.__setIndex(i, self.__myPage)
+		return True
+
+#--------------------------------------------------------------------------
+
+	def getEntry( self, index ):
+		try:
+			return self.__myContent[ index ]
+		except IndexError:
+			return None
+
+
+	def getAbsoluteIndex( self, pageoffset ):
+		return self.page() * self.rows() * self.cols() + pageoffset
+
+
+	def getCurrentIndex( self ):
+		return self.getAbsoluteIndex( self.__myIndex )
+
+
+	def getCurrent( self ):
+		return self.getEntry( self.getCurrentIndex() )
+
+
+	def __getIndex( self ):
+		if hasattr(self.__myContent, 'getCurrentIndex'):
+			absindex = self.__myContent.getCurrentIndex()
+		else:
+			absindex = 0
+
+		if absindex >= 0:
+			index = absindex % self.nperpage
+			page  = int(absindex / self.nperpage)
+			# self.putdbg( "__setIndex(%d, %d)" % (index, page) )
+			self.__setIndex( index, page )
+
+
+	def __setIndex( self, index, page ):
+		if  page < 0:
+			page = 0
+		elif page >= self.pages():
+			page = self.pages() - 1
+
+		if self.__myPage != page:
+			self.__myPage = page
+			self.damaged()
+
+		self.__fitpage()
+
+		if  index < 0:
+			index = 0
+		elif index >= self.__myPageEnd:
+			index = self.__myPageEnd - 1
+
+		self.__myIndex = index
+		entry = self.getEntry( self.getAbsoluteIndex(index) )
+		if entry and hasattr(self.__myContent, 'setCurrent'):
+			self.__myContent.setCurrent(entry)
+
+
+	def damaged( self ):
+		self.__myDamage = True
+
+
+	def notdamaged( self ):
+		self.__myDamage = False
+
+
+	def delayRefresh( self ):
+		self.__myNoRedraw = True
+
+
+	def __drawTop( self ):
+		global _window
+		if self.__myContent is None:
+			self.error("No Content.")
+			return
+
+		try:
+			head = getattr(self.__myContent, 'title')
+		except:
+			head = "Content[%d]:" % len(self.__myContent)
+
+		showtime = time.strftime("%a %b %d %H:%M", time.localtime())
+
+		(h, w) = _window.getmaxyx()
+
+		prefix  = '= '
+		preflen = len(prefix)
+		timelen = len(showtime)
+		headlen = len(head)
+
+		room = w - preflen - timelen - 2
+		if headlen > room:
+			room -= 3
+			head = '...' + head[-room:]
+
+		self.putyx(0, 0, "%s%s" % (prefix, head))
+
+		self.putyx(0, w - timelen, showtime)
+		if self.pages() > 1:
+			self.putyx(1, 0, "Page %d / %d [end=%d, %d/page]" % (self.page()+1, self.pages(), self.__myPageEnd, self.nperpage))
+			
+		elif self.pages() == 0:
+			self.putyx(1, 0, "<Empty>")
+
+
+	def redraw( self ):
+		global _window
+		if self.__myModified:
+			self.__fitnew()
+
+		if self.__myDamage:
+			_window.clear()
+			self.__myDamage = False
+			# self.putmsg("[%d x %d x %d] %d/page, end=%d\n" % (self.rows(), self.cols(), self.pages(), self.nperpage, self.__myPageEnd))
+
+		self.__myLost = False
+		self.__drawTop()
+
+		colw = self.__myColWidth
+		ncol = self.cols()
+		nrow = self.rows()
+		nperpage = (ncol * nrow)
+		i = self.__myPage * nperpage
+
+		try:
+			n = len( self.__myContent )
+		except TypeError:
+			n = 0
+
+		curyx = (2, 1)
+		for col in range(ncol):
+			x = col*colw
+			for row in range(nrow):
+				if i < 0  or  i >= n:
+					break
+
+				y = row+2
+
+				entry = self.__myContent[i]
+				if hasattr(entry, 'current'):
+					iscurrent = entry.current()
+				else:
+					iscurrent = ((i % self.__myPageEnd) == self.__myIndex)
+
+				if iscurrent:
+					if hasattr(entry, 'prefix') and hasattr(entry, 'text'):
+						prefix = entry.prefix()
+						lp = len(prefix)
+						self.putyx(y, x, prefix)
+						self.bold("%.*s" % (colw - lp, entry.text))
+						curyx = (y, x+lp-1)
+					else:
+						s = "%.*s" % (colw, entry)
+						self.highlight(y, x, s)
+						curyx = (y, x)
+				else:
+					s = "%.*s" % (colw, entry)
+					self.putyx(y, x, s)
+				i += 1
+
+			if i >= n:
+				break
+
+		if self.__myMessage is not None:
+			self.putmsg(self.__myMessage)
+			self.__myMessage = None
+
+		self.__myCursor = curyx
+		self.reposition()
+
+
+	def reposition( self ):
+		global _window
+		# self.puthead('curyx: %d, %d' % self.__myCursor)
+		# Bug: moving to cursor position doesn't work right unless
+		# it thinks we're not there already...
+		_window.move( self.__myCursor[0], self.__myCursor[1] )
+		_window.refresh()
+
+
+	def stop( self ):
+		self.__myRunning = False
+
+
+	def setWindow( self, window ):
+		global _window
+		if window:
+			_window = window
+			(h, w) = _window.getmaxyx()
+			DEBUG(f'setWindow: {h}, {w}')
+			# WHY DID I DO THIS?
+			# This was to give myself all the attributes of the curses window object.
+			# This doesn't seem to work any longer: self.__copyAttrs( window )
+			self.pushraw()
+		else:
+			self.pop()
+			# WHY DID I DO THIS? self.__removeAttrs( _window )
+
+
+	def __run( self, window, callback ):
+		self.setWindow( window )
+		self.runInputLoop( callback )
+
+
+	def runInputLoop( self, callback ):
+		self.__myRunning = True
+		self.__myResized = False
+		ch = "start"
+
+		self.onStart()
+		# Always refit on startup because of window resizes
+		self.__fitnew()
+
+		while self.__myRunning and not self.__myResized:
+			noredraw = self.__myNoRedraw
+			if not noredraw:
+				self.redraw()
+
+			ch = self.read()
+			self.__myNoRedraw = False
+
+			if not self.__myResized and ch  and  callable( callback ):
+				self.__myRunning = callback( ch, noredraw )
+
+			if noredraw:
+				# self.cmdline()
+				# self.puthead()
+
+				# if we did a no-redraw input (usually from a
+				# Hit Return to continue message), assume the screen
+				# is in a damaged state...
+				self.damaged()
+
+		self.pop()
+		self.setWindow( None )
+
+
+	# Virtual initialization method
+	def onStart( self ):
+		global _window
+		_window.idlok(True)
+		
+
+	def testinput( self, key, noredraw ):
+		global _window
+
+		if key == 'q' or key == ord('q'):
+			return False
+
+		(h, w) = _window.getmaxyx()
+		if key:
+			_window.move(h-2, 0)
+			_window.clrtoeol()
+			self.put('%d x %d' % _window.getmaxyx())
+
+			_window.move(h-1, 0)
+			_window.clrtoeol()
+
+			if isinstance(key, str) and len(key) > 0:
+				self.put('%s [%s] [%d]' % (str(type(key)), key, ord(key[0])))
+				self.highlight(h-1, w/2, key)
+			
+				if ord(key[0]) == curses.ascii.FF:
+					self.damaged()
+			elif isinstance(key, int):
+				self.put('Got: %c type: %s [%d]' % ( key, str(type(key)), key))
+				if key == curses.ascii.FF:
+					self.damaged()
+
+		return True
+
+
+	def oldwraprun( self, callback ):
+		wrapper( self.__run, callback )
+
+
+#===========================================================================
+
+def runtest():
+	spyscreen = screen()
+	spyscreen.setContent(dir(spyscreen)) # Dummy content
+	spyscreen.oldwraprun( spyscreen.testinput )
+
+
+if __name__ == '__main__':
+	etype  = None
+	evalue = None
+	result = None
+	ouch = False
+	try:
+		result = runtest()
+	except:
+		(etype, evalue, tb) = sys.exc_info()[:3]
+		ouch = True
+
+	if ouch:
+		import traceback
+		print( "\nException Thrown: ", etype, evalue )
+		traceback.print_tb(tb)
+	else:
+		print( "Exit: ", result )
+
+	sys.stdout.flush()

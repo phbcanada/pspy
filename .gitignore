@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+tags
+Backups/
+.SPY.txt
+.SCREEN.txt
+.LIST.txt

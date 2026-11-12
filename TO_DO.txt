@@ -1,0 +1,20 @@
+- *** Signal handling by spawned processes ***
+- Line editing.
+- Environment variable setting/override?  e.g. $EDITOR=~/bin/EDIT
+- save/restore last search string.
+- Very long command strings or file lists in command strings not echoed well.
+
+X Move / Copy
+X Very long paths not truncated on top line
+X ~ expansion
+X $EDITOR in background
+X quoted arguments - Still some problems: filenames with spaces
+X Command at Hit Return to Continue
+X Directory changes: screen out of sync with dir
+X quoted arguments - splitting
+X Bug in "/lib" directory
+X Bug - Jump to directory that no longer exists... directory object still exists?
+X Take / Drop
+X Remove file(s)/dir(s)
+X Escape from command/jump entry line
+X Erase top feedback line when jump/cmd fails
