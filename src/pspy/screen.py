@@ -369,7 +369,9 @@ class screen:
             while True:
                 key = self.read()
                 if isinstance(key, int):
-                    if key == 0 or key == 27:
+                    # Escape or Ctrl-C cancels the input. (The terminal is
+                    # in raw mode, so Ctrl-C arrives as ETX, not SIGINT.)
+                    if key == 0 or key == curses.ascii.ESC or key == curses.ascii.ETX:
                         return None
 
                     if key == curses.KEY_BACKSPACE or key == curses.ascii.BS or key == curses.ascii.DEL:
@@ -392,7 +394,7 @@ class screen:
                     if key == '\n' or key == '\r':
                         break;
 
-                    if ord(key) == 0 or ord(key) == 27:
+                    if ord(key) in (0, curses.ascii.ESC, curses.ascii.ETX):
                         return None
 
                 self.put(key)

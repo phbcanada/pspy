@@ -31,6 +31,7 @@ class ListEditor:
         self.__myKeyMap = { \
             ''  : self.quit,
             'j'     : self.moveDown,
+            '\x03'  : self.quit,        # Ctrl-C
             'k'     : self.moveUp,
             "\n"    : self.select,
             ''  : self.refresh }
