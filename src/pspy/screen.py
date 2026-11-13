@@ -1,5 +1,5 @@
 import curses, curses.ascii, os, signal, sys, time, traceback
-from . import mytty
+from . import lineedit, mytty
 
 _dbg = None
 
@@ -237,6 +237,12 @@ class screen:
         _window.clear()
 
 
+    def erase( self ):
+        # Like clear(), but without forcing a full repaint (no flicker).
+        global _window
+        _window.erase()
+
+
     def moveXY( self, x, y ):
         global _window
         _window.move(x, y)
@@ -368,76 +374,67 @@ class screen:
         return string
 
 
-    def readline( self, expand ):
-        return self.readlineRaw( expand )
-
-
-    def readlineRaw( self, expand ):
+    def editLine( self, drawPrompt, editor, onList=None ):
+        """Edit a line on the command line with a lineedit.LineEditor.
+        drawPrompt() draws the prompt and leaves the cursor after it; it is
+        called again after a redraw or resize. onList(editor), if given,
+        handles "?" (the history list) and returns the chosen text or None.
+        Returns the accepted text, or None if cancelled."""
         global _window
-        inputText = []
-        l = 0
-        try:
-            _window.scrollok(True)
-            while True:
-                key = self.read()
-                if isinstance(key, int):
-                    # Escape or Ctrl-C cancels the input. (The terminal is
-                    # in raw mode, so Ctrl-C arrives as ETX, not SIGINT.)
-                    if key == 0 or key == curses.ascii.ESC or key == curses.ascii.ETX:
-                        return None
+        offset = 0
 
-                    if key == curses.KEY_BACKSPACE or key == curses.ascii.BS or key == curses.ascii.DEL:
-                        if l <= 0:
-                            return None
+        def start():
+            self.cmdline()
+            drawPrompt()
+            return _window.getyx()
 
-                        self.put('\b \b')
-                        _window.refresh()
+        (y, x0) = start()
+        while True:
+            (h, w) = _window.getmaxyx()
+            prefix, text, cursor = editor.view()
+            visible, col, offset = lineedit.fit_line(
+                    prefix + text, len(prefix) + cursor, w - x0 - 1, offset)
+            _window.move(y, x0)
+            _window.clrtobot()
+            self.put(visible)
+            if editor.message:
+                self.putmsg2(editor.message)
+            if editor.bell:
+                curses.beep()
+            _window.move(y, x0 + col)
+            _window.refresh()
 
-                        l -= 1
-                        inputText.pop(l)
-                        continue
+            key = self.readKey()
+            if key == curses.KEY_RESIZE:
+                (y, x0) = start()
+                continue
 
-                    if key < 0 or key > 255:
-                        continue
-
-                    key = chr(key)
-
-                if isinstance(key, str) and len(key) == 1:
-                    if key == '\n' or key == '\r':
-                        break;
-
-                    if ord(key) in (0, curses.ascii.ESC, curses.ascii.ETX):
-                        return None
-
-                self.put(key)
-                _window.refresh()
-                inputText.append(key)
-                l += 1
-
-            result = ''
-            for c in inputText:
-                result += c
-
-            return result
-
-        finally:
-            _window.scrollok(False)
+            result = editor.feed(key)
+            if result is None:
+                continue
+            if result[0] == lineedit.ACCEPT:
+                return result[1]
+            if result[0] == lineedit.CANCEL:
+                return None
+            if result[0] == lineedit.REDRAW:
+                _window.clearok(True)
+                (y, x0) = start()
+            elif result[0] == lineedit.LIST:
+                if onList is None:
+                    curses.beep()
+                    continue
+                return onList(editor)
 
 
-    def readlineCooked( self, expand ):
-        self.pushcooked()
-        inputText = sys.stdin.readline()
-        if not inputText:
-            self.stop()     # EOF!!!
-        else:
-            inputText = inputText.rstrip("\r\n")
-
-        DEBUG("readlineCooked: %s\n" % inputText)
-        self.pop()
-
-        if inputText and expand:
-            inputText = self.expand(inputText)
-        return inputText
+    def readKey( self ):
+        """Read one key for editing: a str (any Unicode character) or a
+        curses.KEY_* int."""
+        global _window
+        while True:
+            try:
+                return _window.get_wch()
+            except curses.error:
+                continue        # e.g. interrupted; try again
 
 
     def read( self ):

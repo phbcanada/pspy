@@ -2,6 +2,7 @@ import signal, os, json, shlex, sys, shutil, time, curses, curses.ascii
 
 from .directory import *
 from .listeditor import *
+from .lineedit import LineEditor, expand_history_ref
 from . import config as pspyconfig
 
 _dbg = None
@@ -368,9 +369,10 @@ class spy:
         self.removeFromHistory( self.__myCommandHistory, what )
 
 
-    def historyChoose( self, stringlist, title ):
-        editor = ListEditor( title )
-        choice = editor.run(self.__myScreen, stringlist)
+    def historyChoose( self, stringlist, title, editor=None ):
+        # The "?" list. editor is the prompt's LineEditor when opened from
+        # a prompt, so the list starts where it was and keeps its edits.
+        choice = ListEditor( title ).run(self.__myScreen, stringlist, editor)
         self.__myScreen.damaged()
         return choice
 
@@ -518,10 +520,8 @@ class spy:
 
     def jumpInput( self ):
         defaultInput = self.historyJumpDefault()
-        where = self.getInputExpanded("Jump:", defaultInput)
-
-        if where == "?":
-            where = self.historyChoose(self.__myJumpHistory, "Directories:")
+        history = [ d.path for d in self.__myJumpHistory ]
+        where = self.getInputExpanded("Jump:", defaultInput, history, "Directories:")
 
         if where is not None:
             self.jump(where, None, "Jump", True)
@@ -533,10 +533,17 @@ class spy:
 
 
     def shellInput( self ):
-        what = self.getInput("!", None, False)
+        history = self.__myCommandHistory
+        what = self.getInput("!", None, False, history, "Commands:")
+        if not what or not what.strip():
+            return True
 
-        if what == "?":
-            what = self.historyChoose(self.__myCommandHistory, "Commands:")
+        # !!, !N and !text refer to earlier commands:
+        try:
+            what = expand_history_ref( what, history )
+        except ValueError as e:
+            self.__myScreen.defermsg( str(e) )
+            return True
 
         return self.shellExecute( what, True )
 
@@ -1014,47 +1021,45 @@ class spy:
 
     #====================================================================
 
-    def getInput( self, prompt, defaultInput, bold=True ):
-        self.__myScreen.cmdline()
-        if bold:
-            self.__myScreen.bold( prompt )
-        else:
-            self.__myScreen.put( prompt )
-        if defaultInput:
-            self.__myScreen.put(" (%s): " % defaultInput)
-        self.__myScreen.refresh()
+    def getInput( self, prompt, defaultInput, bold=True, history=None, listTitle=None ):
+        # Read a line on the command line with the line editor (see
+        # lineedit.py). With a history list (oldest first), Up/Down and
+        # vi k/j recall entries, and "?" opens the history list.
+        # Returns None if cancelled; an empty line gives defaultInput.
+        screen = self.__myScreen
 
-        input = self.__myScreen.readline(False)
+        def drawPrompt():
+            if bold:
+                screen.bold( prompt )
+            else:
+                screen.put( prompt )
+            if defaultInput:
+                screen.put(" (%s): " % defaultInput)
+
+        editor = LineEditor( "", history or () )
+        onList = None
+        if history:
+            onList = lambda ed: self.historyChoose(history, listTitle, ed)
+
+        input = screen.editLine( drawPrompt, editor, onList )
+
+        if input == "?" and history:
+            input = self.historyChoose( history, listTitle )
 
         if input is None:
-            self.__myScreen.cmdline()
+            screen.cmdline()
             return None
 
         if not input:
             input = defaultInput
 
-        # Once we have proper line input editing we should be able to remove
-        # this for reduced flicker:
-        self.__myScreen.nowhere()
-        self.__myScreen.damaged()
+        screen.nowhere()
+        screen.damaged()
         return input
 
 
-    def getInputExpanded( self, prompt, defaultInput ):
-        self.__myScreen.cmdline()
-        self.__myScreen.bold( prompt )
-        if defaultInput:
-            self.__myScreen.put(" (%s): " % defaultInput)
-        self.__myScreen.refresh()
-
-        input = self.__myScreen.readline(False)
-        if input is None:
-            self.__myScreen.cmdline()
-            return None
-
-        if not input:
-            input = defaultInput
-
+    def getInputExpanded( self, prompt, defaultInput, history=None, listTitle=None ):
+        input = self.getInput( prompt, defaultInput, True, history, listTitle )
         return self.__myScreen.expand( input )
 
 

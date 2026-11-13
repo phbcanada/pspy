@@ -1,245 +1,114 @@
-import  os, sys, time
+"""The "?" history list: a full-screen numbered list of history entries,
+oldest at the top and most recent (number 1) at the bottom, like the
+original spy's.
 
-_dbg = None
+The highlighted entry can be edited in place with the same keys as the
+prompt line (see lineedit.py); it starts in command mode. j/k move between
+entries, NG jumps to entry N, / searches, Return runs the entry and
+Escape cancels. Edits don't change the stored history.
+"""
 
-def ENABLEDEBUG():
-    global _dbg
-    _dbg = open(".LIST.txt", "w")
+import curses
 
-def DEBUG(string):
-    global _dbg
-    if _dbg: _dbg.write( string )
+from . import lineedit
 
 
 class ListEditor:
     def __init__( self, title=None ):
-        # ENABLEDEBUG()
-
-        self.__myStrings = []
-        self.__myScreen  = None
-        self.__myCurrent = 0
-        self.__myTitle   = title
-        self.__myDamage  = False
-        self.__myRunning = False
-        self.__mySelection = None
-        self.__initKeyMap()
-
-    def __initKeyMap( self ):
-        # Eventually load from config file?
-
-        # Map from input key to method:
-        self.__myKeyMap = { \
-            ''  : self.quit,
-            'j'     : self.moveDown,
-            '\x03'  : self.quit,        # Ctrl-C
-            'k'     : self.moveUp,
-            "\n"    : self.select,
-            ''  : self.refresh }
+        self.__myTitle = title or "History:"
 
 
-    def setScreen( self, window ):
-        self.__myScreen = window
-
-
-    def setList( self, strings ):
-        DEBUG(f'setList: {str(strings)}')
-        self.__myStrings = strings
-
-        # Startup with the last entry current (most recent)
-        self.__myCurrent = self.getLast()
-        self.__mySelection = None
-
-        self.__damaged()
-
-
-    def input( self, key ):
-        if isinstance(key, int):
-            if key <= 0 or key > 255:
-                return True;
-            key = chr(key)
-
-        # First see if we have a method to handle this key:
-        method = self.__myKeyMap.get(key)
-        if callable(method):
-            try:
-                return method()
-            except:
-                self.__myScreen.ouch()
-        else:
-            self.__myScreen.putmsg("Hunh? %s" % key)
-
-            self.__myScreen.cmdline()
-            self.__myScreen.clrtoeol()
-            self.__myScreen.put('%s [%s] [%d]' % (type(key), key, ord(key[0])))
-    
-            if ord(key[0]) == ord(''[0]):
-                self.__damaged()
-
-        # Failsafe:
-        if key == 'q' or key == ord('q'):
-            return False
-
-        return True
-
-    
-    def refresh( self ):
-        self.__damaged()
-        return True
-
-
-    def quit( self ):
-        return False
-
-
-    def select( self ):
-        self.__mySelection = self.__myStrings[self.__myCurrent]
-        return False
-
-
-    def getViewport( self ):
-        dim = self.__myScreen.getmaxyx()
-        rows = dim[0] * 3 / 4
-        cols = dim[1] - 4
-        if rows < 4:
-            rows = dim[0] - 1
-
-        return (int(rows), int(cols))
-
-
-    def getCurrent( self ):
-        return self.__myCurrent
-
-
-    def getRows( self ):
-        return self.getViewport()[0]
-
-
-    def getCols( self ):
-        return self.getViewport()[1]
-
-
-    def getFirst( self ):
-        # zero is the oldest index...
-        return max(len(self.__myStrings) - self.getRows(), 0)
-
-
-    def getLast( self ):
-        # The end of the list contains the newest entries...
-        return len(self.__myStrings) - 1
-
-
-    def moveDown( self ):
-        # Moving down means moving towards the newer entries which are at
-        # the end of the list:
-        self.__myCurrent += 1
-        if self.__myCurrent > self.getLast():
-            self.__myCurrent = self.getFirst()
-        return True
-
-
-    def moveUp( self ):
-        # Moving up means moving towards the older entries which are at
-        # the beginning of the list:
-        self.__myCurrent -= 1
-        if self.__myCurrent < self.getFirst():
-            self.__myCurrent = self.getLast()
-        return True
-
-
-    def drawTop( self ):
-        if self.__myTitle:
-            self.__myScreen.putyx(0, 0, self.__myTitle)
-        else:
-            self.__myScreen.putyx(0, 0, "%d: (%d:%d) [%d]" % (self.getRows(), self.getFirst(), self.getLast(), self.getCurrent()))
-
-
-    def redraw( self ):
-        if self.__myDamage:
-            self.__myScreen.clear()
-            self.__myDamage = False
-
-        (rows, cols) = self.getViewport()
-
-        self.drawTop()
-        n = len(self.__myStrings)
-        if n < rows:
-            rows = n
-
-        maxlength = cols
-        cursorcol = 0
-
-        currow = 0
-        start = self.getFirst()
-        end   = self.getLast()
-
-        DEBUG(f'redraw, first={start}, last={end}\n')
-
-        for i in range(start, end+1):
-            string = self.__myStrings[i]
-            zeroindex = i - start
-            showindex = rows - zeroindex
-            outrow    = zeroindex + 1
-            iscurrent = (self.__myCurrent == i)
-            showcurrent = ' >'[int(iscurrent)]
-            if iscurrent:
-                currow = outrow
-
-            # For indexed list use:
-            # self.__myScreen.putyx( outrow, 0, "%2d: %.*s" % (showindex, maxlength, string) )
-            self.__myScreen.putyx( outrow, 0, " %c %.*s" % (showcurrent, maxlength, string) )
-
-        self.__myScreen.moveXY( currow, cursorcol )
-        self.__myScreen.refresh()
-        
-
-    def run( self, display, strings ):
-        self.setScreen( display )
-        self.setList( strings )
-
-        if self.__myStrings is None or len(self.__myStrings) == 0:
+    def run( self, display, strings, editor=None ):
+        """Show strings (oldest first) and return the accepted text, or
+        None if cancelled. editor, if given, is the prompt's LineEditor:
+        the list starts on the same entry and keeps its edits."""
+        strings = [ str(s) for s in strings ]
+        if not strings:
+            display.putmsg("History is empty.")
             return None
 
-        self.__damaged()
-        self.__myRunning = True
-        self.__run()
+        ed = lineedit.LineEditor("", strings, list_mode=True)
+        if editor is not None:
+            # Carry over edits made on the prompt line, and its position.
+            editor.lines[editor.index] = editor.text
+            ed.lines[:len(strings)] = editor.lines[:len(strings)]
+            ed.text = ed.lines[ed.index]
+            if editor.index < len(strings):
+                ed.goto(editor.index)
+            ed._clamp()
 
-        return self.__mySelection
-
-
-    def __run( self ):
-        while self.__myRunning:
-            self.redraw()
-            ch = self.__myScreen.read()
-            if ch:
-                self.__myRunning = self.input( ch )
-
-
-    def __damaged( self ):
-        self.__myDamage = True
+        try:
+            return self.__run(display, ed)
+        finally:
+            display.damaged()
 
 
-#============================================================
+    def __run( self, display, ed ):
+        offset = 0
+        top = None
+        display.clear()
+        while True:
+            (h, w) = display.getmaxyx()
+            rows = max(1, h - 2)            # title row and message row
+            n = len(ed.lines) - 1           # history entries (no new line)
 
-if __name__ == '__main__':
-    from . import screen
+            # Keep the current entry on screen; start with the newest at
+            # the bottom.
+            if top is None:
+                top = max(0, n - rows)
+            if ed.index < top:
+                top = ed.index
+            elif ed.index >= top + rows:
+                top = ed.index - rows + 1
+            top = max(0, min(top, max(0, n - rows)))
 
-    result = None
+            display.erase()
+            display.putyx(0, 0, "%s  [j/k move, i/a/x/cw.. edit, / search, Return run, Esc cancel]"
+                          % self.__myTitle)
 
-    def test_rig( window ):
-        display = screen.screen()
-        display.setWindow(window)
+            cursor_yx = (1, 0)
+            for row, i in enumerate(range(top, min(n, top + rows))):
+                y = row + 1
+                label = "%3d: " % (n - i)
+                room = max(4, w - len(label) - 1)
+                if i == ed.index:
+                    # Highlight "NNN:" but not the space after it.
+                    display.boldyx(y, 0, label.rstrip())
+                    display.putyx(y, len(label.rstrip()), " ")
+                    prefix, text, cursor = ed.view()
+                    if prefix:                  # typing a search: show on
+                        text, cursor = ed.text, ed.cursor   # the bottom row
+                    visible, col, offset = lineedit.fit_line(text, cursor, room, offset)
+                    display.putyx(y, len(label), visible)
+                    cursor_yx = (y, len(label) + col)
+                else:
+                    text = ed.lines[i]
+                    if len(text) > room:
+                        text = text[:room-1] + ">"
+                    display.putyx(y, 0, label + text)
 
-        lines = [str(x) for x in range(111, 99999, 100)]
+            prefix, text, cursor = ed.view()
+            if prefix:
+                display.putyx(h - 1, 0, prefix + text[:w - 2])
+                cursor_yx = (h - 1, len(prefix) + min(cursor, w - 3))
+            elif ed.message:
+                display.putyx(h - 1, 0, ed.message[:w - 1])
+            if ed.bell:
+                curses.beep()
 
-        print(lines); sys.stdout.flush();
-        time.sleep(3)
+            display.moveXY(*cursor_yx)
+            display.refresh()
 
-        global result
-        go = ListEditor()
-        result = go.run(display, lines)
-        display.setWindow(None)
+            key = display.readKey()
+            if key == curses.KEY_RESIZE:
+                continue
 
-
-    screen.wrapper( test_rig )
-    print(result)
-    
+            result = ed.feed(key)
+            if result is None:
+                continue
+            if result[0] == lineedit.ACCEPT:
+                return result[1]
+            if result[0] == lineedit.CANCEL:
+                return None
+            if result[0] == lineedit.REDRAW:
+                display.clear()
