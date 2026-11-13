@@ -9,3 +9,4 @@ Backups/
 .SPY.txt
 .SCREEN.txt
 .LIST.txt
+.pytest_cache/
