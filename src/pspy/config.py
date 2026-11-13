@@ -1,7 +1,7 @@
 """Key bindings: built-in defaults plus overrides from ~/.pspy/config.toml.
 
 This module does no curses screen work, so it can be loaded (and tested)
-before the screen starts. See config.example.toml for the file format.
+before the screen starts. See config.default.toml in the repo for the file format.
 """
 
 import curses, os, tomllib

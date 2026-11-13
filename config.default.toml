@@ -1,0 +1,105 @@
+# pspy key bindings.
+#
+# `make install` copies this file to ~/.pspy/config.toml if you don't
+# have one yet; edit that copy. It lists every built-in binding, so
+# deleting a line here doesn't unbind the key: the built-in default
+# still applies. To unbind a key, set it to "".
+#
+# A key bound in one section replaces any default for that key in the
+# other section. If pspy finds a problem in this file it lists it before
+# starting and uses the default for that key.
+#
+# Key notation:
+#   "x"        the character x
+#   "^x"       Ctrl-x ("^[" is Escape, "^m" is Return)
+#   "<up>"     named keys: left right up down home end pgup pgdn
+#              del ins tab esc space f1 .. f12
+
+
+# Built-in actions.
+#   Moving:     left right up down pageup pagedown first last redraw
+#   Files:      display enter climb home jump search next prev
+#   Picking:    pick patternpick unpick
+#   Operations: copy move remove take drop inventory untake
+#   Shell:      shell history repeat
+#   Other:      quit
+#
+# shell, history, repeat, search, next and jump also work straight from
+# a "[Hit any key to continue]" pause.
+[keys]
+# Moving
+"h"       = "left"
+"j"       = "down"
+"k"       = "up"
+"l"       = "right"
+"<left>"  = "left"
+"<down>"  = "down"
+"<up>"    = "up"
+"<right>" = "right"
+"^b"      = "pageup"
+"^f"      = "pagedown"
+"<pgup>"  = "pageup"
+"<pgdn>"  = "pagedown"
+"<home>"  = "first"
+"<end>"   = "last"
+"^l"      = "redraw"
+
+# Directories and files
+"d"       = "display"       # show file, or enter directory
+"^m"      = "enter"         # Return: edit file, or enter directory
+"^j"      = "enter"
+"u"       = "climb"         # parent directory
+"H"       = "home"
+"J"       = "jump"
+"/"       = "search"
+"n"       = "next"
+"N"       = "prev"
+
+# Picking
+"p"       = "pick"
+"P"       = "patternpick"
+"x"       = "unpick"        # unpick all, or pick all if none picked
+
+# File operations
+"c"       = "copy"
+"m"       = "move"
+"R"       = "remove"
+"^t"      = "take"
+"^d"      = "drop"
+"i"       = "inventory"
+"^e"      = "untake"        # discard the taken files
+
+# Shell
+"!"       = "shell"         # type a command
+"?"       = "history"       # choose from command history
+"."       = "repeat"        # rerun the last command
+
+"Q"       = "quit"
+
+
+# Shell commands. % expands to the picked files (or the current one),
+# quoted for the shell.
+#
+# Use a table for more options:
+#   run          the command (required)
+#   prompt       ask for input first; the command gets it as $INPUT
+#                (write "$INPUT" in quotes so spaces are safe)
+#   label        a description
+#   after_pause  true lets this key run straight from a
+#                "[Hit any key to continue]" pause
+[shell]
+"L"  = "ls -lstd %"
+"e"  = "%"
+"E"  = "chmod +x %"
+"T"  = "touch %"
+"f"  = "file -I %"
+"b"  = { run = "cd $B; make", after_pause = true }
+"B"  = { run = "cd $B; $PAGER LOG_$VARIANT", after_pause = true }
+
+# More examples (uncomment to use):
+# "t"  = "tail -f %"
+# "g"  = "(git remote -v; git branch -av; git status) | less"
+# "G"  = "git log --graph --pretty=oneline"
+# "M"  = { run = 'mkdir "$INPUT"', prompt = "Make directory: " }
+# "F"  = { run = '$EDITOR $(grep -l "$INPUT" %)', prompt = "Find in files: ", label = "Edit files containing text" }
+# "^x" = { run = "chmod +x %", label = "Make executable" }

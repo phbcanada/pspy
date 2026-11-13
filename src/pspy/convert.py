@@ -116,7 +116,7 @@ def to_toml( keys, shell, skipped, source ):
     width = max( [len(_q(k)) for k in list(keys) + list(shell)] + [0] )
     out = [
         f"# pspy config converted from {source}",
-        "# See config.example.toml in the pspy source for the format.",
+        "# See config.default.toml in the pspy source for the format.",
         "",
         "[keys]",
     ]
