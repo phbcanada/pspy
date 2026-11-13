@@ -1,4 +1,4 @@
-import signal, os, json, shlex, sys, shutil, time, curses, curses.ascii
+import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.ascii
 
 from .directory import *
 from .listeditor import *
@@ -234,9 +234,10 @@ class spy:
 
 
     def unknown( self, args ):
-        self.__myScreen.putmsg("Unknown target type.");
-        self.reposition()
-        return False
+        # Key handlers return False only to quit pspy.
+        self.__myScreen.putmsg("Unknown target type.")
+        self.__myScreen.reposition()
+        return True
 
 
     def notfile( self, args ):
@@ -247,11 +248,24 @@ class spy:
         if not self.LAUNCHER:
             return self.unknown( args )
 
-        self.__myScreen.tobottomline()
-        self.__myScreen.refresh()
-        # Quoted args:
-        # self.runExternalArgv( self.LAUNCHER, [x.arg() for x in args] )
-        self.runExternalArgv( self.LAUNCHER, [x.gettext() for x in args] )
+        # The launcher (macOS `open`) hands the file to a desktop app and
+        # returns at once, so run it without leaving curses and show any
+        # complaint, e.g. no app knows how to open the file.
+        argv = [self.LAUNCHER] + [x.gettext() for x in args]
+        try:
+            result = subprocess.run( argv, stdin=subprocess.DEVNULL,
+                    capture_output=True, text=True, errors="replace" )
+        except OSError as e:
+            self.__myScreen.putmsg("Cannot run %s: %s" % (self.LAUNCHER, e.strerror))
+            return True
+        if result.returncode != 0:
+            lines = (result.stderr or result.stdout).strip().splitlines()
+            why = lines[0] if lines else "exit status %d" % result.returncode
+            if why.startswith("No application knows how to open"):
+                why = "No application knows how to open %s" % args[0].gettext()
+            self.__myScreen.putmsg("%s: %s" % (os.path.basename(self.LAUNCHER), why))
+            return True
+        self.checkContent()
         return True
 
 

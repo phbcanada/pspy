@@ -16,7 +16,71 @@ _extensionMap = { \
     '.css'      : "text",
     '.pl'       : "text",
     '.py'       : "text",
-    '.bat'      : "text" }
+    '.bat'      : "text",
+    '.json'     : "text",
+    '.jsonl'    : "text",
+    '.xml'      : "text",
+    '.yaml'     : "text",
+    '.yml'      : "text",
+    '.toml'     : "text",
+    '.ini'      : "text",
+    '.cfg'      : "text",
+    '.conf'     : "text",
+    '.csv'      : "text",
+    '.tsv'      : "text",
+    '.md'       : "text",
+    '.rst'      : "text",
+    '.log'      : "text",
+    '.sh'       : "text",
+    '.zsh'      : "text",
+    '.js'       : "text",
+    '.ts'       : "text",
+    '.java'     : "text",
+    '.go'       : "text",
+    '.rs'       : "text",
+    '.rb'       : "text",
+    '.sql'      : "text",
+    '.mk'       : "text" }
+
+# application/* subtypes that are really text and belong in the pager,
+# not the desktop launcher.
+_textApplicationTypes = {
+    "json", "xml", "javascript", "x-javascript", "ecmascript", "x-sh",
+    "x-shellscript", "x-csh", "x-perl", "x-python", "x-ruby", "x-php",
+    "x-awk", "sql", "x-empty", "x-yaml", "yaml", "toml", "x-tex",
+    "x-ndjson", "ld+json", "csv" }
+
+_executableTypes = {
+    "x-mach-binary", "x-executable", "x-pie-executable", "x-sharedlib",
+    "x-dosexec", "x-msdownload" }
+
+
+def classify_mime( mime ):
+    """Turn the output of `file -b -I` (e.g. "application/json;
+    charset=us-ascii") into a display class: text, image, application,
+    or unknown."""
+    mime = mime.strip().split('\n')[0]   # universal binaries give several lines
+    if '/' not in mime:
+        return "unknown"
+    (kind, _, params) = mime.partition(';')
+    (major, _, minor) = kind.strip().lower().partition('/')
+    params = params.lower()
+    if major in ("text", "image"):
+        return major
+    if kind.strip().lower() == "inode/x-empty":
+        return "text"
+    # Displaying a program shouldn't run it, which is what `open` does.
+    if minor in _executableTypes:
+        return "unknown"
+    if minor in _textApplicationTypes or minor.endswith(("+json", "+xml")):
+        return "text"
+    # Anything else that `file` found to be text (it reports a charset
+    # for those, and charset=binary for everything else).
+    if "charset=" in params and "charset=binary" not in params:
+        return "text"
+    if major in ("application", "audio", "video", "font", "model"):
+        return "application"
+    return "unknown"
 
 def ouch():
     (etype, evalue, tb) = sys.exc_info()[:3]
@@ -91,9 +155,8 @@ class direntry:
         try:
             result = subprocess.run( ["file", "-b", "-I", "--", myname],
                     capture_output=True, text=True )
-            mime = result.stdout.strip()
-            if result.returncode == 0 and '/' in mime:
-                return mime.split('/')[0]
+            if result.returncode == 0:
+                return classify_mime( result.stdout.strip() )
         except OSError:
             pass
         return "unknown"
