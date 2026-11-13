@@ -2,6 +2,7 @@ import signal, os, json, shlex, sys, shutil, time, curses, curses.ascii
 
 from .directory import *
 from .listeditor import *
+from . import config as pspyconfig
 
 _dbg = None
 
@@ -29,7 +30,7 @@ def printnow(*args):
 # Old version subclassed the screen class but this was totally confusing.
 # Now making the screen class an instance variable inside "spy".
 class spy:
-    def __init__( self ):
+    def __init__( self, config=None ):
         # ENABLEDEBUG()
 
         self.__myScreen = None
@@ -40,7 +41,7 @@ class spy:
         self.__mySearchString = None
 
         printnow( 'Maps...' )
-        self.__initMaps()
+        self.__initMaps( config )
 
         printnow( 'Load Jumps...' )
         jumps = self.__loadHistory( "jump" )
@@ -57,52 +58,7 @@ class spy:
         pass
 
 
-    def __initMaps( self ):
-        # Eventually load from config file?
-
-        # Map from input key to method:
-        self.__myKeyMap = { \
-            'c'     : self.copy,
-            'd'     : self.display,
-            '\r'    : self.edit,
-            '\n'    : self.edit,
-            'h'     : self.moveLeft,
-            'H'     : self.goHome,
-            'j'     : self.moveDown,
-            'J'     : self.jumpInput,
-            'k'     : self.moveUp,
-            'l'     : self.moveRight,
-            'm'     : self.move,
-            'p'     : self.pick,
-            'P'     : self.pickPattern,
-            'Q'     : self.quit,
-            'R'     : self.remove,
-            'u'     : self.jumpUp,
-            'x'     : self.pickAll,
-            '!'     : self.shellInput,
-            '?'     : self.shellChoose,
-            '.'     : self.shellRepeat,
-            '/'     : self.findInput,
-            'n'     : self.findRepeat,
-            'N'     : self.findReverse,
-            'i'     : self.inventory,
-            ''  : self.take,
-            ''  : self.drop,
-            ''  : self.empty,
-            ''  : self.pageDown,
-            ''  : self.pageUp }
-
-        self.__myShellMap = { \
-            'L'     : "ls -lstd %",
-            'b'     : "cd $B; make",
-            'B'     : "cd $B; $PAGER LOG_$VARIANT",
-            'e'     : "%",
-            'E'     : "chmod +x %",
-            'T'     : "touch %",
-            'f'     : "file -I %" }
-
-        self.__myNoRedrawCommands = "!?./nbBJ"
-
+    def __initMaps( self, config ):
         self.__myDisplayMap = { \
             'directory'     : self.enterDirectory,
             'image'         : self.displayImage,
@@ -113,16 +69,27 @@ class spy:
             # same as display: 'directory'  : self.enter,
             'text'      : self.openEditor } 
 
-        self.__mySpecialMap = { \
-            curses.KEY_LEFT     : self.moveLeft,
-            curses.KEY_DOWN     : self.moveDown,
-            curses.KEY_UP       : self.moveUp,
-            curses.KEY_RIGHT    : self.moveRight,
-            curses.KEY_RESIZE   : self.handleResize,
-            curses.KEY_HOME     : self.first,
-            curses.KEY_END      : self.last,
-            curses.KEY_NPAGE    : self.pageDown,
-            curses.KEY_PPAGE    : self.pageUp }
+        self.__initBindings( config )
+
+
+    def __initBindings( self, config ):
+        # Key bindings: built-in defaults (config.DEFAULT_KEYS and
+        # DEFAULT_SHELL) with ~/.pspy/config.toml applied on top.
+        # A key is a one-character string, or a curses.KEY_* int.
+        keys, shell = pspyconfig.merged( config or pspyconfig.Config() )
+
+        self.__myBindings = { curses.KEY_RESIZE : self.handleResize }
+        self.__myAfterPauseKeys = set()
+
+        for key, action in keys.items():
+            self.__myBindings[key] = getattr(self, pspyconfig.ACTIONS[action])
+            if action in pspyconfig.AFTER_PAUSE_ACTIONS:
+                self.__myAfterPauseKeys.add(key)
+
+        for key, binding in shell.items():
+            self.__myBindings[key] = (lambda b=binding: self.runShellBinding(b))
+            if binding.after_pause:
+                self.__myAfterPauseKeys.add(key)
 
 
     def setScreen( self, window ):
@@ -221,11 +188,11 @@ class spy:
         return result
 
 
-    def runExternalCommand( self, cmd, echo ):
+    def runExternalCommand( self, cmd, echo, env=None ):
         # To do: set environment variables: CURRENT, PICKED
         result = None
         if cmd:
-            result = self.__myScreen.spawnCommand( cmd, True, echo )
+            result = self.__myScreen.spawnCommand( cmd, True, echo, env )
             self.checkContent()
             self.__myScreen.damaged()
 
@@ -574,7 +541,7 @@ class spy:
         return self.shellExecute( what, True )
 
 
-    def shellString( self, cmd, echo ):
+    def shellString( self, cmd, echo, env=None ):
         fullcmd = self.expandFiles(cmd)
 
         # if echo:
@@ -586,7 +553,27 @@ class spy:
             self.__myScreen.tobottomline()
 
         self.__myScreen.refresh()
-        self.runExternalCommand( fullcmd, echo )
+        self.runExternalCommand( fullcmd, echo, env )
+
+
+    def runShellBinding( self, binding ):
+        # A [shell] binding from the config. With a prompt, ask first and
+        # pass the answer to the command as $INPUT (Escape/Ctrl-C cancels).
+        env = None
+        if binding.prompt:
+            answer = self.getInput(binding.prompt, None, False)
+            if answer is None:
+                self.__myScreen.cmdline()
+                return True
+            env = dict(os.environ, INPUT=answer)
+
+        self.shellString( binding.run, False, env )
+        return True
+
+
+    def redraw( self ):
+        self.__myScreen.damaged()
+        return True
 
 
     def shellExecute( self, cmd, echo ):
@@ -1090,12 +1077,12 @@ class spy:
 
 
     def isNoRedrawCommand(self, key):
-        return key in self.__myNoRedrawCommands
+        return key in self.__myAfterPauseKeys
 
 
     def handleSpecialKeys( self, key ):
         if isinstance(key, int):
-            special = self.__mySpecialMap.get(key)
+            special = self.__myBindings.get(key)
             if callable(special):
                 try:
                     return (special(), True)
@@ -1135,18 +1122,13 @@ class spy:
 
         if isinstance(key, str) and len(key) > 0:
             # First see if we have a method to handle this key:
-            method = self.__myKeyMap.get(key)
+            method = self.__myBindings.get(key)
             if callable(method):
                 try:
                     return method()
                 except:
                     self.__myScreen.ouch()
             else:
-                cmd = self.__myShellMap.get(key)
-                if cmd:
-                    self.shellString( cmd, False )
-                    return True
-
                 self.__myScreen.putmsg("Hunh? %s" % key)
 
                 self.__myScreen.cmdline()
@@ -1189,18 +1171,33 @@ from . import screen
 
 _spy = None
 
-def _startspy( window ):
+def _startspy( window, config ):
     global _spy
     display = screen.screen()
     display.setWindow(window)
 
-    _spy = spy()
+    _spy = spy( config )
     _spy.run(display)
+
+
+def _loadConfig():
+    # Before curses starts, so any problems are readable in the terminal.
+    config = pspyconfig.load()
+    if config.problems:
+        print(f"Problems in {config.path} (using defaults for these):")
+        for problem in config.problems:
+            print(f"  {problem}")
+        try:
+            input("Press Return to continue...")
+        except EOFError:
+            pass
+    return config
 
 
 def bootstrap():
     global _spy
-    screen.wrapper( _startspy )
+    config = _loadConfig()
+    screen.wrapper( _startspy, config )
 
     # Outside the wrapper function so any output will now remain on screen...
     try:

@@ -21,7 +21,7 @@ _kEscDelayMs = 25
 # report "Broken pipe" and Ctrl-C would not stop child processes.
 _kChildSignals = [ signal.SIGINT, signal.SIGQUIT, signal.SIGPIPE, signal.SIGXFSZ ]
 
-def _runChild( argv ):
+def _runChild( argv, env=None ):
     """Run argv and wait for it, the way system(3) does: the child gets
     default signal handling, while pspy ignores SIGINT/SIGQUIT until the
     child exits, so Ctrl-C goes to the child and pspy keeps running.
@@ -33,7 +33,10 @@ def _runChild( argv ):
             try:
                 for s in _kChildSignals:
                     signal.signal(s, signal.SIG_DFL)
-                os.execvp(argv[0], argv)
+                if env is None:
+                    os.execvp(argv[0], argv)
+                else:
+                    os.execvpe(argv[0], argv, env)
             except BaseException as e:
                 os.write(2, f'pspy: cannot run {argv[0]}: {e}\n'.encode(errors='replace'))
             finally:
@@ -337,7 +340,7 @@ class screen:
 
 
     # spawnCommand must run a shell in order to pick up aliases and such
-    def spawnCommand( self, cmd, dopause=True, doecho=False ):
+    def spawnCommand( self, cmd, dopause=True, doecho=False, env=None ):
         status = 0
         self.pushcooked()
 
@@ -347,7 +350,7 @@ class screen:
             sys.stdout.flush()
 
         try:
-            status = _runChild( [self.SHELL, "-c", cmd] )
+            status = _runChild( [self.SHELL, "-c", cmd], env )
         except:
             self.ouch()
             status = 2
