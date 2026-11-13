@@ -13,6 +13,7 @@ def DEBUG(string):
 
 _ttysave = []
 _window  = None
+_kEscDelayMs = 25
 
 
 # Signals Python changes from their defaults. A child inherits "ignored"
@@ -112,6 +113,14 @@ def wrapper(func, *args, **kwds):
     try:
         # Initialize curses
         window=curses.initscr()
+
+        # After an Escape keypress, ncurses waits ESCDELAY ms (default 1000)
+        # to see if it starts a key sequence such as an arrow key. Those
+        # bytes arrive together from a local terminal, so a short wait is
+        # enough and makes Escape feel instant. An ESCDELAY environment
+        # variable still takes precedence (e.g. for a slow remote link).
+        if 'ESCDELAY' not in os.environ:
+            curses.set_escdelay(_kEscDelayMs)
 
         # Turn off echoing of keys, and enter cbreak mode,
         # where no buffering is performed on keyboard input
