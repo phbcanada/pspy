@@ -1,4 +1,5 @@
-"""Key bindings: built-in defaults plus overrides from ~/.pspy/config.toml.
+"""Settings: built-in key bindings plus overrides from ~/.pspy/config.toml,
+and display options.
 
 This module does no curses screen work, so it can be loaded (and tested)
 before the screen starts. See config.default.toml in the repo for the file format.
@@ -8,6 +9,10 @@ import curses, os, tomllib
 from dataclasses import dataclass, field
 
 CONFIG_PATH = os.path.join("~", ".pspy", "config.toml")
+
+# [display] symbols: Unicode symbols on screen ("unicode"), plain ASCII
+# ("ascii"), or Unicode when the locale is UTF-8 ("auto").
+SYMBOL_MODES = ("auto", "unicode", "ascii")
 
 
 # Action names usable in [keys], mapped to the spy method that does the
@@ -182,6 +187,7 @@ class Config:
     keys: dict = field(default_factory=dict)     # parsed key -> action name
     shell: dict = field(default_factory=dict)    # parsed key -> ShellBinding
     unbind: set = field(default_factory=set)     # parsed keys bound to ""
+    symbols: str = "auto"                       # [display] symbols
     problems: list = field(default_factory=list)
     path: str = None                            # file it came from
 
@@ -213,7 +219,7 @@ def parse( data, config=None ):
         config.problems.append(msg)
 
     for section in data:
-        if section not in ("keys", "shell"):
+        if section not in ("keys", "shell", "display"):
             problem(f"unknown section [{section}] ignored")
 
     def table( name ):
@@ -222,6 +228,15 @@ def parse( data, config=None ):
             problem(f"[{name}] must be a table")
             return {}
         return value
+
+    for name, value in table("display").items():
+        if name == "symbols":
+            if value in SYMBOL_MODES:
+                config.symbols = value
+            else:
+                problem(f"[display] symbols must be one of {', '.join(SYMBOL_MODES)}")
+        else:
+            problem(f"[display] unknown setting {name!r} ignored")
 
     for text, action in table("keys").items():
         try:

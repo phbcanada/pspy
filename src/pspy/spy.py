@@ -3,7 +3,7 @@ import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.as
 from .directory import *
 from .listeditor import *
 from .lineedit import LineEditor, expand_history_ref
-from . import config as pspyconfig
+from . import config as pspyconfig, symbols
 
 _dbg = None
 
@@ -417,7 +417,7 @@ class spy:
         # We don't really know how to enter a list of things so we
         # really just use the current object for this operation even
         # though we've been passed a list of selected objects...
-        self.__myScreen.put('>')
+        self.__myScreen.put(symbols.S.enter)
         self.__myScreen.refresh()
         self.setDirectory( self.getCurrent().name() )
         return True
@@ -1216,6 +1216,7 @@ def _loadConfig():
 def bootstrap():
     global _spy
     config = _loadConfig()
+    symbols.use(config.symbols)
     screen.wrapper( _startspy, config )
 
     # Outside the wrapper function so any output will now remain on screen...

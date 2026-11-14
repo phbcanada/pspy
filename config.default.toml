@@ -1,4 +1,4 @@
-# pspy key bindings.
+# pspy key bindings and display settings.
 #
 # `make install` copies this file to ~/.pspy/config.toml if you don't
 # have one yet; edit that copy. It lists every built-in binding, so
@@ -14,6 +14,13 @@
 #   "^x"       Ctrl-x ("^[" is Escape, "^m" is Return)
 #   "<up>"     named keys: left right up down home end pgup pgdn
 #              del ins tab esc space f1 .. f12
+
+
+[display]
+# Symbols on screen: "unicode" draws directories as ▸, picks as ✓ and
+# cut-off names with …; "ascii" uses * + and ... instead. "auto" uses
+# Unicode when the locale is UTF-8 (LANG or LC_ALL ending in .UTF-8).
+symbols = "auto"
 
 
 # Built-in actions.

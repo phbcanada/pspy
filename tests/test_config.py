@@ -144,3 +144,28 @@ def test_default_file_matches_builtin_defaults():
     assert c.problems == []
     assert c.unbind == set()
     assert (c.keys, c.shell) == config.default_bindings()
+
+
+# --- [display] ----------------------------------------------------------
+
+def test_display_symbols_default():
+    assert config.parse({}).symbols == "auto"
+
+
+@pytest.mark.parametrize("mode", ["auto", "unicode", "ascii"])
+def test_display_symbols_valid(mode):
+    c = config.parse({"display": {"symbols": mode}})
+    assert c.symbols == mode
+    assert c.problems == []
+
+
+@pytest.mark.parametrize("value", ["fancy", "", True, 1])
+def test_display_symbols_invalid(value):
+    c = config.parse({"display": {"symbols": value}})
+    assert c.symbols == "auto"
+    assert len(c.problems) == 1
+
+
+def test_display_unknown_setting():
+    c = config.parse({"display": {"colour": "yes"}})
+    assert len(c.problems) == 1

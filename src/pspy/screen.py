@@ -1,5 +1,5 @@
 import curses, curses.ascii, os, signal, sys, time, traceback
-from . import lineedit, mytty
+from . import lineedit, mytty, symbols
 
 _dbg = None
 
@@ -794,24 +794,18 @@ class screen:
 
         (h, w) = _window.getmaxyx()
 
-        prefix  = '= '
-        preflen = len(prefix)
-        timelen = len(showtime)
-        headlen = len(head)
-
-        room = w - preflen - timelen - 2
-        if headlen > room:
-            room -= 3
-            head = '...' + head[-room:]
+        prefix  = symbols.S.head
+        room = w - len(prefix) - len(showtime) - 2
+        head = symbols.clipleft(head, room)
 
         self.putyx(0, 0, "%s%s" % (prefix, head))
 
-        self.putyx(0, w - timelen, showtime)
+        self.putyx(0, w - len(showtime), showtime)
         if self.pages() > 1:
-            self.putyx(1, 0, "Page %d / %d [end=%d, %d/page]" % (self.page()+1, self.pages(), self.__myPageEnd, self.nperpage))
-            
+            self.putyx(1, 0, symbols.pageline(self.page(), self.pages()))
+
         elif self.pages() == 0:
-            self.putyx(1, 0, "<Empty>")
+            self.putyx(1, 0, symbols.S.empty)
 
 
     def redraw( self ):
@@ -858,14 +852,14 @@ class screen:
                         prefix = entry.prefix()
                         lp = len(prefix)
                         self.putyx(y, x, prefix)
-                        self.bold("%.*s" % (colw - lp, entry.text))
+                        self.bold(symbols.clip(entry.text, colw - lp))
                         curyx = (y, x+lp-1)
                     else:
-                        s = "%.*s" % (colw, entry)
+                        s = symbols.clip(str(entry), colw)
                         self.highlight(y, x, s)
                         curyx = (y, x)
                 else:
-                    s = "%.*s" % (colw, entry)
+                    s = symbols.clip(str(entry), colw)
                     self.putyx(y, x, s)
                 i += 1
 

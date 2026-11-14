@@ -1,4 +1,5 @@
 import  fnmatch, os, shlex, subprocess, sys, traceback
+from . import symbols
 
 _extensionMap = { \
     '.jpg'      : "image",
@@ -91,8 +92,8 @@ def ouch():
 class direntry:
     def __init__( self, text, isdir, pick=False ):
         self.text = str(text)
-        self.__myFlag = ' *'[bool(isdir)]
-        self.__myPick = ' +'[bool(pick)]
+        self.__myIsDir = bool(isdir)
+        self.__myPick = bool(pick)
         self.__myCurr = False
 
     def current( self, state=None ):
@@ -101,16 +102,16 @@ class direntry:
         return self.__myCurr
 
     def pick( self, state ):
-        self.__myPick = ' +'[bool(state)]
+        self.__myPick = bool(state)
 
     def toggle( self ):
         return self.pick(not self.picked())
 
     def picked( self ):
-        return self.__myPick != ' '
+        return self.__myPick
 
     def flag( self ):
-        return self.__myFlag
+        return symbols.S.dir if self.__myIsDir else ' '
 
     def gettext( self ):
         return self.text
@@ -121,12 +122,12 @@ class direntry:
         return shlex.quote(self.text)
 
     def prefix( self ):
-        return '%c%c' % (self.__myFlag, self.__myPick)
+        return self.flag() + (symbols.S.pick if self.__myPick else ' ')
 
     name = gettext      # Synonym
 
     def __str__( self ):
-        return '%c%c%s' % (self.__myFlag, self.__myPick, self.text)
+        return self.prefix() + self.text
 
     def display( self ):
         return str(self)

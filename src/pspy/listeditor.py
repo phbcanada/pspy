@@ -10,7 +10,7 @@ Escape cancels. Edits don't change the stored history.
 
 import curses
 
-from . import lineedit
+from . import lineedit, symbols
 
 
 class ListEditor:
@@ -83,9 +83,7 @@ class ListEditor:
                     cursor_yx = (y, len(label) + col)
                 else:
                     text = ed.lines[i]
-                    if len(text) > room:
-                        text = text[:room-1] + ">"
-                    display.putyx(y, 0, label + text)
+                    display.putyx(y, 0, label + symbols.clip(text, room))
 
             prefix, text, cursor = ed.view()
             if prefix:
