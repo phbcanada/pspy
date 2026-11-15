@@ -1,0 +1,126 @@
+import curses
+
+import pytest
+
+from pspy.lineedit import ACCEPT, LineEditor, complete_path
+
+
+def feed(ed, *keys):
+    for k in keys:
+        result = ed.feed(k)
+    return result
+
+
+def fixed(matches, start=0):
+    return lambda text: (start, list(matches))
+
+
+def test_tab_cycles_through_matches_then_back_to_typed():
+    ed = LineEditor("fo", completer=fixed(["foo/", "food/"]))
+    feed(ed, "\t")
+    assert (ed.text, ed.message) == ("foo/", "1 of 2")
+    feed(ed, "\t")
+    assert (ed.text, ed.message) == ("food/", "2 of 2")
+    feed(ed, "\t")
+    assert (ed.text, ed.message) == ("fo", "2 matches")
+    feed(ed, "\t")
+    assert ed.text == "foo/"
+
+
+def test_shift_tab_goes_backwards():
+    ed = LineEditor("fo", completer=fixed(["foo/", "food/"]))
+    feed(ed, curses.KEY_BTAB)
+    assert ed.text == "food/"
+    feed(ed, curses.KEY_BTAB)
+    assert ed.text == "foo/"
+
+
+def test_replaces_only_the_fragment_and_keeps_the_tail():
+    seen = []
+    def completer(text):
+        seen.append(text)
+        return (4, ["bin/"])
+    ed = LineEditor("/usrb/x", completer=completer)
+    ed.cursor = 5                       # after "/usrb"
+    feed(ed, "\t")
+    assert seen == ["/usrb"]
+    assert (ed.text, ed.cursor) == ("/usrbin//x", 8)
+
+
+def test_single_match_ends_the_cycle_so_tab_descends():
+    calls = []
+    def completer(text):
+        calls.append(text)
+        return (text.rfind("/") + 1, ["src/"] if text == "" else ["pspy/"])
+    ed = LineEditor("", completer=completer)
+    feed(ed, "\t", "\t")
+    assert ed.text == "src/pspy/"
+    assert calls == ["", "src/"]
+
+
+def test_typing_ends_the_cycle_and_keeps_the_match():
+    ed = LineEditor("fo", completer=fixed(["foo/", "food/"]))
+    feed(ed, "\t", "\t", "x")
+    assert ed.text == "food/x"
+
+
+def test_no_match_rings():
+    ed = LineEditor("zz", completer=fixed([]))
+    feed(ed, "\t")
+    assert ed.bell and ed.message == "No match." and ed.text == "zz"
+
+
+def test_undo_reverts_the_completion():
+    ed = LineEditor("fo", completer=fixed(["foo/", "food/"]))
+    feed(ed, "\t", "\t", "\x1b", "u")
+    assert ed.text == "fo"
+
+
+def test_tab_without_completer_rings():
+    ed = LineEditor("x")
+    feed(ed, "\t")
+    assert ed.bell and ed.text == "x"
+
+
+def test_accept_after_completion():
+    ed = LineEditor("fo", completer=fixed(["foo/"]))
+    assert feed(ed, "\t", "\r") == (ACCEPT, "foo/")
+
+
+@pytest.fixture
+def tree(tmp_path, monkeypatch):
+    for d in ("alpha", "Alps", "beta", ".hidden", "alpha/inner"):
+        (tmp_path / d).mkdir()
+    (tmp_path / "alfile").write_text("x")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_complete_path_directories_only(tree):
+    assert complete_path("al", dirs_only=True) == (0, ["alpha/"])
+    assert complete_path("al") == (0, ["alfile", "alpha/"])
+
+
+def test_complete_path_case_insensitive_fallback(tree):
+    assert complete_path("AL", dirs_only=True) == (0, ["alpha/", "Alps/"])
+    assert complete_path("Al", dirs_only=True) == (0, ["Alps/"])
+
+
+def test_complete_path_hidden_only_when_asked(tree):
+    assert complete_path("", dirs_only=True) == (0, ["alpha/", "Alps/", "beta/"])
+    assert complete_path(".h", dirs_only=True) == (0, [".hidden/"])
+
+
+def test_complete_path_in_subdirectory_and_absolute(tree):
+    assert complete_path("alpha/i", dirs_only=True) == (6, ["inner/"])
+    text = str(tree) + "/be"
+    assert complete_path(text, dirs_only=True) == (len(text) - 2, ["beta/"])
+
+
+def test_complete_path_expands_tilde_but_keeps_it(tree, monkeypatch):
+    monkeypatch.setenv("HOME", str(tree))
+    assert complete_path("~/be", dirs_only=True) == (2, ["beta/"])
+
+
+def test_complete_path_missing_directory(tree):
+    assert complete_path("nope/x") == (5, [])

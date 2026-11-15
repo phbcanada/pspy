@@ -11,6 +11,9 @@ Typing starts in insert mode:
     Left/Right, Home/End, ^A/^E     move
     ^W / ^U / ^K        delete word before / to start / to end
     Up/Down, ^P/^N      older / newer history entry
+    Tab / Shift-Tab     next / previous completion, if the prompt has a
+                        completer (after the last match, back to what
+                        was typed)
     Return              accept
     Escape              command mode (on an empty line: recall the most
                         recent history entry in command mode, or cancel
@@ -37,7 +40,7 @@ Editing a recalled entry doesn't change the history: the editor works on
 copies, and the caller adds the accepted text as the most recent entry.
 """
 
-import curses
+import curses, os
 
 INSERT, COMMAND, SEARCH = "insert", "command", "search"
 
@@ -63,7 +66,10 @@ _KEY_NAMES = {
     curses.KEY_BACKSPACE : "<backspace>",
     curses.KEY_DC        : "<del>",
     curses.KEY_ENTER     : "<enter>",
+    curses.KEY_BTAB      : "<btab>",
 }
+
+TAB     = "\t"
 
 _TOGGLE = { "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{",
             "-": "_", "_": "-" }
@@ -81,6 +87,49 @@ def normalize_key( key ):
             return chr(key)
         return f"<{key}>"
     return key
+
+
+# --- Filename completion ------------------------------------------------
+
+def complete_path( text, dirs_only=False ):
+    """Completer for a prompt whose whole input is one path (spaces
+    allowed), e.g. the jump prompt. Completes the last component of text
+    against the entries in its directory (relative paths are relative to
+    the current directory; ~ and $VAR are expanded for the lookup but left
+    as typed). Directories get a trailing "/". Hidden entries are offered
+    only when the component starts with ".". Matching is case-sensitive,
+    falling back to case-insensitive when nothing matches, since macOS
+    file names usually are.
+
+    Returns (start, matches) as LineEditor's completer must."""
+    start = text.rfind("/") + 1
+    (dirpart, base) = (text[:start], text[start:])
+    where = os.path.expandvars(os.path.expanduser(dirpart)) if dirpart else "."
+    try:
+        names = os.listdir(where)
+    except OSError:
+        return (start, [])
+
+    if not base.startswith("."):
+        names = [ n for n in names if not n.startswith(".") ]
+
+    def candidates( match ):
+        result = []
+        for name in sorted(names, key=str.lower):
+            if not match(name):
+                continue
+            isdir = os.path.isdir(os.path.join(where, name))
+            if isdir:
+                result.append(name + "/")
+            elif not dirs_only:
+                result.append(name)
+        return result
+
+    matches = candidates(lambda n: n.startswith(base))
+    if not matches:
+        lower = base.lower()
+        matches = candidates(lambda n: n.lower().startswith(lower))
+    return (start, matches)
 
 
 # --- Word motions (vi's definitions) ------------------------------------
@@ -201,10 +250,14 @@ def expand_history_ref( text, history ):
 # --- The editor ---------------------------------------------------------
 
 class LineEditor:
-    def __init__( self, text="", history=(), list_mode=False ):
+    def __init__( self, text="", history=(), list_mode=False, completer=None ):
         """history is oldest first. In list_mode (the history list) there
         is no new line to edit: the editor starts on the most recent entry,
-        in command mode, and can't move past it."""
+        in command mode, and can't move past it.
+
+        completer(text) is given the text before the cursor and returns
+        (start, matches): the fragment text[start:] is replaced by each
+        match in turn as Tab is pressed."""
         self.history = [ str(h) for h in history ]
         self._originals = self.history + [ text ]
         self.lines = list(self._originals)      # working copies
@@ -227,6 +280,8 @@ class LineEditor:
         self._last_find = None      # (command, char) for ; and ,
         self._search_text = ""
         self._last_search = None
+        self.completer = completer
+        self._completion = None     # see _complete()
 
         if list_mode:
             if self.history:
@@ -256,6 +311,8 @@ class LineEditor:
         self.bell = False
         self.message = None
 
+        if key not in (TAB, "<btab>"):
+            self._completion = None
         if key == CTRL_C:
             return (CANCEL,)
         if key == CTRL_L:
@@ -323,6 +380,46 @@ class LineEditor:
     def _accept( self ):
         return (ACCEPT, self.text)
 
+    # -- Completion -----------------------------------------------------
+
+    def _complete( self, step ):
+        """Replace the fragment before the cursor with the next (step +1)
+        or previous (-1) match. Matches cycle, with what was typed as a
+        stop between the last match and the first. A single match ends
+        the cycle, so the next Tab completes from there (e.g. inside a
+        directory just completed)."""
+        state = self._completion
+        if state is None:
+            try:
+                (start, matches) = self.completer(self.text[:self.cursor])
+            except Exception as e:
+                self.message = "Completion failed: %s" % e
+                return self._ring()
+            matches = list(matches)
+            if not matches:
+                self.message = "No match."
+                return self._ring()
+            typed = self.text[start:self.cursor]
+            # Positions 0..n-1 are the matches; n is what was typed.
+            state = { "start": start, "typed": typed, "tail": self.text[self.cursor:],
+                      "matches": matches, "i": len(matches) }
+            self._insert_change()
+
+        n = len(state["matches"])
+        i = state["i"] = (state["i"] + step) % (n + 1)
+
+        fragment = state["matches"][i] if i < n else state["typed"]
+        head = self.text[:state["start"]]
+        self._set(head + fragment + state["tail"], len(head) + len(fragment))
+
+        if n == 1:
+            self._completion = None
+            self._undo_pending = True
+        else:
+            self._completion = state
+            self.message = ("%d of %d" % (i + 1, n)) if i < n else "%d matches" % n
+        return None
+
     # -- Insert mode ----------------------------------------------------
 
     def _insert_change( self ):
@@ -345,6 +442,10 @@ class LineEditor:
             self.mode = COMMAND
             self.cursor = c - 1
             self._clamp()
+            return None
+
+        if key in (TAB, "<btab>") and self.completer is not None:
+            self._complete(-1 if key == "<btab>" else +1)
             return None
 
         if key in BACKSPACE:

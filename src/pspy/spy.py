@@ -2,7 +2,7 @@ import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.as
 
 from .directory import *
 from .listeditor import *
-from .lineedit import LineEditor, expand_history_ref
+from .lineedit import LineEditor, complete_path, expand_history_ref
 from . import config as pspyconfig, symbols
 
 _dbg = None
@@ -535,7 +535,8 @@ class spy:
     def jumpInput( self ):
         defaultInput = self.historyJumpDefault()
         history = [ d.path for d in self.__myJumpHistory ]
-        where = self.getInputExpanded("Jump:", defaultInput, history, "Directories:")
+        where = self.getInputExpanded("Jump:", defaultInput, history, "Directories:",
+                lambda text: complete_path(text, dirs_only=True))
 
         if where is not None:
             self.jump(where, None, "Jump", True)
@@ -755,6 +756,12 @@ class spy:
         return True
 
 
+    def __targetCompleter( self, n ):
+        # Tab completion for a move or copy target. Several files can only
+        # go into a directory, so offer just directories then.
+        return lambda text: complete_path(text, dirs_only=(n > 1))
+
+
     def move( self ):
         picked = self.getSelected()
         n = len(picked)
@@ -764,7 +771,8 @@ class spy:
         else:
             prompt = 'Move %s where? ' % picked[0].gettext()
 
-        target = self.getInput(prompt, None, False)
+        target = self.getInput(prompt, None, False,
+                completer=self.__targetCompleter(n))
         if target:
             # Expand ~ and $VARS ourselves, then quote, so any target name is safe:
             target = shlex.quote( self.__myScreen.expand(target) )
@@ -791,7 +799,8 @@ class spy:
         else:
             prompt = 'Copy %s where? ' % picked[0].gettext()
 
-        target = self.getInput(prompt, None, False)
+        target = self.getInput(prompt, None, False,
+                completer=self.__targetCompleter(n))
         if target:
             # Expand ~ and $VARS ourselves, then quote, so any target name is safe:
             target = shlex.quote( self.__myScreen.expand(target) )
@@ -1035,10 +1044,12 @@ class spy:
 
     #====================================================================
 
-    def getInput( self, prompt, defaultInput, bold=True, history=None, listTitle=None ):
+    def getInput( self, prompt, defaultInput, bold=True, history=None, listTitle=None,
+                  completer=None ):
         # Read a line on the command line with the line editor (see
         # lineedit.py). With a history list (oldest first), Up/Down and
         # vi k/j recall entries, and "?" opens the history list.
+        # completer, if given, handles Tab (see LineEditor).
         # Returns None if cancelled; an empty line gives defaultInput.
         screen = self.__myScreen
 
@@ -1050,7 +1061,7 @@ class spy:
             if defaultInput:
                 screen.put(" (%s): " % defaultInput)
 
-        editor = LineEditor( "", history or () )
+        editor = LineEditor( "", history or (), completer=completer )
         onList = None
         if history:
             onList = lambda ed: self.historyChoose(history, listTitle, ed)
@@ -1072,8 +1083,9 @@ class spy:
         return input
 
 
-    def getInputExpanded( self, prompt, defaultInput, history=None, listTitle=None ):
-        input = self.getInput( prompt, defaultInput, True, history, listTitle )
+    def getInputExpanded( self, prompt, defaultInput, history=None, listTitle=None,
+                          completer=None ):
+        input = self.getInput( prompt, defaultInput, True, history, listTitle, completer )
         return self.__myScreen.expand( input )
 
 
