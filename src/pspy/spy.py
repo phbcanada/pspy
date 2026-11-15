@@ -865,11 +865,15 @@ class spy:
         if not os.path.isdir(trashdir):
             return True
 
-        files = os.listdir(trashdir)
+        files = sorted(os.listdir(trashdir))
         if len(files) == 0:
             return True
 
-        printnow("OK to empty trash? ")
+        print(f"\r\nTrash ({trashdir}):")
+        for filename in files:
+            mark = "/" if os.path.isdir(os.path.join(trashdir, filename)) else ""
+            print(f"\r    {filename}{mark}")
+        printnow("\rOK to empty trash? ")
         yn = sys.stdin.readline().rstrip("\r\n")
         yes = yn is not None and len(yn) > 0 and (yn.lower() == 'y' or yn.lower() == 'yes')
 
@@ -895,8 +899,6 @@ class spy:
         if left > 0:
             print(f"\r\n {left} files remain in trash directory: {trashdir}")
 
-        if ok:
-            os.rmdir(trashdir)
         return ok
 
 
