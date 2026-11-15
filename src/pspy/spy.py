@@ -1217,7 +1217,21 @@ def bootstrap():
     global _spy
     config = _loadConfig()
     symbols.use(config.symbols)
-    screen.wrapper( _startspy, config )
+    try:
+        screen.wrapper( _startspy, config )
+    except screen.TerminalGone:
+        # No terminal to report to: send output nowhere, save state
+        # quietly, and exit with the usual status for death by SIGHUP.
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(devnull, fd)
+        for cleanup in ("saveState", "emptyTrash"):
+            try:
+                if _spy is not None:
+                    getattr(_spy, cleanup)()
+            except Exception:
+                pass
+        sys.exit(128 + signal.SIGHUP)
 
     # Outside the wrapper function so any output will now remain on screen...
     try:

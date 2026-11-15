@@ -1,4 +1,4 @@
-import curses, curses.ascii, os, signal, sys, time, traceback
+import curses, curses.ascii, os, signal, sys, termios, time, traceback
 from . import lineedit, mytty, symbols
 
 _dbg = None
@@ -53,6 +53,21 @@ def _runChild( argv, env=None ):
         for s, handler in saved.items():
             signal.signal(s, handler)
 
+class TerminalGone(Exception):
+    """pspy's terminal went away: a hang-up (SIGHUP), or key reads that
+    keep failing, as they do once the terminal has closed."""
+
+
+def _hangup( signum, frame ):
+    raise TerminalGone("hang-up")
+
+
+# Key reads fail only briefly on a live terminal (a signal interrupting
+# the read). This many failures in a row, each within a second of the
+# last, means the terminal is gone and retrying would spin forever.
+_kMaxReadErrors = 20
+
+
 def concatenate( strings ):
     sum = ''
     for string in strings[:-1]:
@@ -86,7 +101,8 @@ def _cooked():
     if  _window:
         _window.keypad(0)
 
-    mytty.set(_ttysave)
+    if _ttysave is not None:
+        mytty.set(_ttysave)
     _mode = _cooked
 
 
@@ -98,7 +114,12 @@ def _reset():
 
 _mode  = _cooked
 _modes = []
-_ttysave = mytty.get()
+# The terminal's settings at startup, restored on exit. None if stdin is
+# not a terminal (e.g. when imported by the tests).
+try:
+    _ttysave = mytty.get()
+except termios.error:
+    _ttysave = None
 
 
 #===========================================================================
@@ -112,6 +133,11 @@ def wrapper(func, *args, **kwds):
     as its first argument, followed by any other arguments passed to
     wrapper().
     """
+
+    # Exit when the terminal closes. Set this explicitly: SIGHUP may have
+    # been ignored by whatever started pspy (nohup, some tool shells), and
+    # an ignored SIGHUP would leave pspy running with no terminal.
+    signal.signal(signal.SIGHUP, _hangup)
 
     try:
         # Initialize curses
@@ -148,10 +174,13 @@ def wrapper(func, *args, **kwds):
         return func(window, *args, **kwds)
 
     finally:
-        _reset()
-        curses.nocbreak()
-        curses.echo()
-        curses.endwin()
+        # Best effort each: after a hang-up there is no terminal to restore,
+        # and an error here would hide the one that got us here.
+        for restore in (_reset, curses.nocbreak, curses.echo, curses.endwin):
+            try:
+                restore()
+            except Exception:
+                pass
         
 
 #===========================================================================
@@ -175,6 +204,8 @@ class screen:
         self.__myCursor     = (2, 0)
         self.__myMessage    = None
         self.__myLost       = False
+        self.__myReadErrors = 0
+        self.__myLastError  = 0.0
 
         # Don't install a SIGWINCH handler here: it would replace the one
         # ncurses installs in initscr(), and then ncurses never learns the
@@ -426,26 +457,45 @@ class screen:
                 return onList(editor)
 
 
+    def __readFailed( self ):
+        """Note a failed key read. Raises TerminalGone once reads have
+        failed _kMaxReadErrors times in quick succession; a terminal that
+        is still there fails only now and then (an interrupted read)."""
+        now = time.monotonic()
+        if now - self.__myLastError > 1.0:
+            self.__myReadErrors = 0
+        self.__myLastError = now
+        self.__myReadErrors += 1
+        if self.__myReadErrors >= _kMaxReadErrors:
+            raise TerminalGone("key reads keep failing")
+
+
     def readKey( self ):
         """Read one key for editing: a str (any Unicode character) or a
         curses.KEY_* int."""
         global _window
         while True:
             try:
-                return _window.get_wch()
+                key = _window.get_wch()
             except curses.error:
-                continue        # e.g. interrupted; try again
+                self.__readFailed()     # e.g. interrupted; try again
+                continue
+            self.__myReadErrors = 0
+            return key
 
 
     def read( self ):
+        """Read one key for the main loop: the getch() code, or None if
+        the read failed (no key)."""
         global _window
-        ch = 0
         try:
-            # ch = self.getkey()
             ch = _window.getch()
-        except curses.error as what:
-            self.error(str(what))
-
+        except curses.error:
+            ch = -1
+        if ch == -1:                    # ERR: no key was read
+            self.__readFailed()
+            return None
+        self.__myReadErrors = 0
         return ch
 
 
