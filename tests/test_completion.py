@@ -157,3 +157,29 @@ def test_shell_completion_in_the_editor(awkward):
     ed = LineEditor("vi My", completer=complete_shell_word)
     feed(ed, "\t", "\t")
     assert ed.text == "vi My\\ Docs/it\\'s\\ 50\\%.txt"
+
+
+class FakeDisplay:
+    def __init__(self, keys):
+        self.keys = list(keys)
+    def readKey(self):
+        return self.keys.pop(0)
+    def getmaxyx(self):
+        return (24, 80)
+    def __getattr__(self, name):
+        return lambda *args: None
+
+
+def test_history_list_completes_with_the_prompts_completer():
+    from pspy.listeditor import ListEditor
+    prompt = LineEditor("", ["cd fo"], completer=fixed(["foo/"], start=3))
+    keys = ["A", "\t", "\r"]            # append to the entry, Tab, accept
+    assert ListEditor().run(FakeDisplay(keys), ["cd fo"], prompt) == "cd foo/"
+
+
+def test_history_list_completes_with_its_own_completer():
+    from pspy.listeditor import ListEditor
+    keys = ["A", "\t", "\r"]
+    result = ListEditor().run(FakeDisplay(keys), ["cd fo"],
+                              completer=fixed(["foo/"], start=3))
+    assert result == "cd foo/"

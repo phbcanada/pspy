@@ -18,16 +18,20 @@ class ListEditor:
         self.__myTitle = title or "History:"
 
 
-    def run( self, display, strings, editor=None ):
+    def run( self, display, strings, editor=None, completer=None ):
         """Show strings (oldest first) and return the accepted text, or
         None if cancelled. editor, if given, is the prompt's LineEditor:
-        the list starts on the same entry and keeps its edits."""
+        the list starts on the same entry and keeps its edits. completer
+        handles Tab while editing an entry (see LineEditor); by default
+        it's the prompt's."""
         strings = [ str(s) for s in strings ]
         if not strings:
             display.putmsg("History is empty.")
             return None
 
-        ed = lineedit.LineEditor("", strings, list_mode=True)
+        if completer is None and editor is not None:
+            completer = editor.completer
+        ed = lineedit.LineEditor("", strings, list_mode=True, completer=completer)
         if editor is not None:
             # Carry over edits made on the prompt line, and its position.
             editor.lines[editor.index] = editor.text

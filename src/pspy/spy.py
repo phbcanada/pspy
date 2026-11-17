@@ -383,10 +383,11 @@ class spy:
         self.removeFromHistory( self.__myCommandHistory, what )
 
 
-    def historyChoose( self, stringlist, title, editor=None ):
+    def historyChoose( self, stringlist, title, editor=None, completer=None ):
         # The "?" list. editor is the prompt's LineEditor when opened from
-        # a prompt, so the list starts where it was and keeps its edits.
-        choice = ListEditor( title ).run(self.__myScreen, stringlist, editor)
+        # a prompt, so the list starts where it was and keeps its edits,
+        # and Tab completes as it did there. Otherwise completer does.
+        choice = ListEditor( title ).run(self.__myScreen, stringlist, editor, completer)
         self.__myScreen.damaged()
         return choice
 
@@ -544,7 +545,8 @@ class spy:
 
 
     def shellChoose( self ):
-        return self.shellExecute( self.historyChoose(self.__myCommandHistory, "Commands:"), True )
+        return self.shellExecute( self.historyChoose(self.__myCommandHistory, "Commands:",
+                completer=complete_shell_word), True )
 
 
     def shellInput( self ):
@@ -1073,7 +1075,7 @@ class spy:
         input = screen.editLine( drawPrompt, editor, onList )
 
         if input == "?" and history:
-            input = self.historyChoose( history, listTitle )
+            input = self.historyChoose( history, listTitle, completer=completer )
 
         if input is None:
             screen.cmdline()
