@@ -1,3 +1,5 @@
+# Conveniences for working on pspy. To just install it, see README.md.
+#
 # pipx gives pspy its own virtualenv and puts the `pspy` command in
 # ~/.local/bin. The install is editable, so source changes take effect
 # without reinstalling, and Homebrew Python upgrades no longer break it.
@@ -7,19 +9,14 @@
 # Needs Python 3.11+. Override with e.g. `make run PYTHON=python3.15`.
 PYTHON  ?= python3
 
-CONFIG_DIR = $(HOME)/.pspy
-
-OLD_BIN = /opt/homebrew/bin/pspy
-OLD_LIB = /opt/homebrew/lib/python3.12/site-packages
-
-.PHONY: default run test install install-config uninstall uninstall-old
+.PHONY: default run test install install-config uninstall
 
 default:
 	@echo "Try: make run          (run from source, no install)"
 	@echo "     make test         (run the tests)"
-	@echo "     make install      (install the pspy command with pipx, and"
-	@echo "                        default key bindings if you have none)"
-	@echo "     make uninstall-old (remove the old 2024 Homebrew install)"
+	@echo "     make install      (install the pspy command with pipx, editable,"
+	@echo "                        and a starter config if you have none)"
+	@echo "     make uninstall    (remove the pipx install; keeps your config)"
 
 run:
 	PYTHONPATH=src $(PYTHON) -m pspy
@@ -28,26 +25,15 @@ run:
 test:
 	pipx run pytest
 
-install: install-config
+install:
 	pipx install --force --editable .
+	@$(MAKE) --no-print-directory install-config
 
-# Copies the default key bindings to ~/.pspy/config.toml, but never
-# overwrites an existing one (it may have your edits). Delete or rename
-# yours first to get a fresh copy of the defaults.
+# Writes the default key bindings to ~/.config/pspy/config.toml, but
+# never overwrites an existing config (it may have your edits). Runs the
+# installed pspy, which has a Python new enough whatever python3 is here.
 install-config:
-	@mkdir -p $(CONFIG_DIR)
-	@if [ -e $(CONFIG_DIR)/config.toml ]; then \
-		echo "Keeping your existing $(CONFIG_DIR)/config.toml"; \
-	else \
-		cp config.default.toml $(CONFIG_DIR)/config.toml && \
-		echo "Installed default key bindings in $(CONFIG_DIR)/config.toml"; \
-	fi
+	@"$$(pipx environment --value PIPX_BIN_DIR)/pspy" --init-config
 
 uninstall:
 	pipx uninstall pspy
-
-# The previous Makefile copied files into Python 3.12's site-packages
-# and /opt/homebrew/bin. That copy no longer runs and shadows the new one.
-uninstall-old:
-	rm -f $(OLD_BIN)
-	rm -rf $(OLD_LIB)/pspy $(OLD_LIB)/pspy.pth

@@ -1,6 +1,7 @@
 """Convert an original spy ~/.spyrc into pspy's config.toml format.
 
-    python -m pspy.convert [~/.spyrc] > ~/.pspy/config.toml
+    mkdir -p ~/.config/pspy
+    python -m pspy.convert [~/.spyrc] > ~/.config/pspy/config.toml
 
 Prints to stdout and writes no files, so the result can be reviewed
 first. `set` lines are skipped. Bindings with no pspy equivalent are
@@ -116,7 +117,7 @@ def to_toml( keys, shell, skipped, source ):
     width = max( [len(_q(k)) for k in list(keys) + list(shell)] + [0] )
     out = [
         f"# pspy config converted from {source}",
-        "# See config.default.toml in the pspy source for the format.",
+        "# `pspy --init-config` writes a file showing the format.",
         "",
         "[keys]",
     ]

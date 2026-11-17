@@ -1,14 +1,16 @@
-"""Settings: built-in key bindings plus overrides from ~/.pspy/config.toml,
-and display options.
+"""Settings: built-in key bindings plus overrides from the user's
+config.toml (see paths.py for where it lives), and display options.
 
 This module does no curses screen work, so it can be loaded (and tested)
-before the screen starts. See config.default.toml in the repo for the file format.
+before the screen starts. config.default.toml, shipped with the package,
+documents the file format; `pspy --init-config` copies it for editing.
 """
 
 import curses, os, tomllib
 from dataclasses import dataclass, field
+from importlib import resources
 
-CONFIG_PATH = os.path.join("~", ".pspy", "config.toml")
+from . import paths
 
 # [display] symbols: Unicode symbols on screen ("unicode"), plain ASCII
 # ("ascii"), or Unicode when the locale is UTF-8 ("auto").
@@ -196,7 +198,7 @@ def load( path=None ):
     """Read the config file. A missing file is not an error. Problems are
     collected in Config.problems; bad entries are skipped so the defaults
     for those keys stay in effect."""
-    path = os.path.expanduser(path or CONFIG_PATH)
+    path = os.path.expanduser(path or paths.config_path())
     config = Config(path=path)
 
     try:
@@ -301,3 +303,20 @@ def merged( config ):
     keys.update(config.keys)
     shell.update(config.shell)
     return keys, shell
+
+
+def default_text():
+    """The text of the config.default.toml shipped with pspy."""
+    return resources.files(__package__).joinpath("config.default.toml").read_text()
+
+
+def init_config( path=None ):
+    """Write config.default.toml to path (default: where pspy looks for
+    its config), never replacing an existing file. Returns (path, wrote)."""
+    path = os.path.expanduser(path or paths.config_path())
+    if os.path.exists(path):
+        return (path, False)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "x") as f:
+        f.write(default_text())
+    return (path, True)

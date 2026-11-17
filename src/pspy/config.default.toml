@@ -1,7 +1,7 @@
 # pspy key bindings and display settings.
 #
-# `make install` copies this file to ~/.pspy/config.toml if you don't
-# have one yet; edit that copy. It lists every built-in binding, so
+# `pspy --init-config` copies this file to ~/.config/pspy/config.toml
+# if you don't have one yet; edit that copy. It lists every built-in binding, so
 # deleting a line here doesn't unbind the key: the built-in default
 # still applies. To unbind a key, set it to "".
 #

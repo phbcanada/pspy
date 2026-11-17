@@ -25,7 +25,8 @@ def _start_pspy( home, ignore_sighup ):
                 signal.signal(signal.SIGHUP, signal.SIG_IGN)
             env = dict(os.environ, HOME=str(home), TERM="xterm",
                        PYTHONPATH=str(SRC), LANG="en_US.UTF-8")
-            env.pop("ESCDELAY", None)
+            for var in ("ESCDELAY", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+                env.pop(var, None)
             os.chdir(home)
             os.execve(sys.executable, [sys.executable, "-m", "pspy"], env)
         finally:

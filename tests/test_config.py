@@ -135,12 +135,12 @@ def test_unbind_removes_default():
     assert "c" not in keys and "L" not in shell
 
 
-# --- The repo's config.default.toml ------------------------------------
+# --- The shipped config.default.toml -----------------------------------
 
 def test_default_file_matches_builtin_defaults():
-    # make install copies this file to ~/.pspy, so it must say exactly
-    # what pspy does with no config file at all.
-    c = config.load(str(SRC.parent.parent / "config.default.toml"))
+    # pspy --init-config copies this file for the user to edit, so it must
+    # say exactly what pspy does with no config file at all.
+    c = config.load(str(SRC / "config.default.toml"))
     assert c.problems == []
     assert c.unbind == set()
     assert (c.keys, c.shell) == config.default_bindings()

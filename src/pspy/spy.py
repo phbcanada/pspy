@@ -3,7 +3,7 @@ import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.as
 from .directory import *
 from .listeditor import *
 from .lineedit import LineEditor, complete_path, complete_shell_word, expand_history_ref
-from . import config as pspyconfig, symbols
+from . import config as pspyconfig, paths, symbols
 
 _dbg = None
 
@@ -16,9 +16,10 @@ def DEBUG(string):
     if _dbg is not None: _dbg.write( string )
 
 _maxHistoryLength = 100
-_pspyDir  = os.path.join("$HOME", ".pspy")
-_takeDir  = os.path.join(_pspyDir, "taken")
-_trashDir = os.path.join(_pspyDir, "trash")
+# Where pspy keeps its history, taken files and trash: see paths.py.
+_pspyDir  = paths.state_dir
+_takeDir  = paths.take_dir
+_trashDir = paths.trash_dir
 
 
 def printnow(*args):
@@ -75,7 +76,7 @@ class spy:
 
     def __initBindings( self, config ):
         # Key bindings: built-in defaults (config.DEFAULT_KEYS and
-        # DEFAULT_SHELL) with ~/.pspy/config.toml applied on top.
+        # DEFAULT_SHELL) with the user's config.toml applied on top.
         # A key is a one-character string, or a curses.KEY_* int.
         keys, shell = pspyconfig.merged( config or pspyconfig.Config() )
 
@@ -99,8 +100,7 @@ class spy:
 
 
     def __makePspyDir( self ):
-        target = _pspyDir
-        target = os.path.expandvars(target)
+        target = _pspyDir()
         try:
             os.makedirs(target)
         except:
@@ -108,8 +108,7 @@ class spy:
 
 
     def __makeTrashDir( self ):
-        target = _trashDir
-        target = os.path.expandvars(target)
+        target = _trashDir()
         try:
             os.makedirs(target)
         except:
@@ -117,8 +116,7 @@ class spy:
 
 
     def __makeTakeDir( self ):
-        target = _takeDir
-        target = os.path.expandvars(target)
+        target = _takeDir()
         try:
             os.makedirs(target)
         except:
@@ -129,8 +127,7 @@ class spy:
         assert( isinstance( name, str ) )
         self.__makePspyDir()
 
-        target = os.path.join(_pspyDir, name)
-        target = os.path.expandvars(target)
+        target = os.path.join(_pspyDir(), name)
         try:
             tempname = target + '_temp'
             save = open( tempname, "w" )
@@ -155,12 +152,11 @@ class spy:
 
     def __loadHistory( self, name ):
         assert( isinstance( name, str ) )
-        target = os.path.join(_pspyDir, name)
-        target = os.path.expandvars(target)
+        target = os.path.join(_pspyDir(), name)
 
         if not os.path.isfile(target):
-            target = "%s.%s" % (_pspyDir, name)
-            target = os.path.expandvars(target)
+            # Older still: ~/.pspy.<name>
+            target = paths.legacy_dir() + "." + name
 
         result = []
         try:
@@ -864,7 +860,7 @@ class spy:
         ok = True
         count = 0
         left = 0
-        trashdir = os.path.expandvars(_trashDir)
+        trashdir = _trashDir()
 
         if not os.path.isdir(trashdir):
             return True
@@ -929,13 +925,12 @@ class spy:
 
     def trashEntry( self, which ):
         filename = which.name()
-        trashcan = os.path.expandvars(_trashDir)
+        trashcan = _trashDir()
         keeptrash = not os.path.samefile(trashcan, '.')
 
         target = os.path.join(trashcan, filename)
         ok = True
         try:
-            target = os.path.expandvars(target)
             if os.path.isfile(filename):
                 if keeptrash:
                     shutil.move(filename, target)
@@ -956,10 +951,9 @@ class spy:
 
     def takeEntry( self, which ):
         filename = which.name()
-        target = os.path.join(_takeDir, filename)
+        target = os.path.join(_takeDir(), filename)
         ok = True
         try:
-            target = os.path.expandvars(target)
             if os.path.isfile(filename):
                 shutil.copyfile(filename, target)
             else:
@@ -977,7 +971,7 @@ class spy:
     def drop( self ):
         ok = True
         count = 0
-        takedir = os.path.expandvars(_takeDir)
+        takedir = _takeDir()
         files = os.listdir(takedir)
         self.__myScreen.tobottomline()
         for filename in files:
@@ -1000,7 +994,7 @@ class spy:
 
 
     def inventoryCount( self ):
-        takedir = os.path.expandvars(_takeDir)
+        takedir = _takeDir()
         if not os.path.isdir(takedir):
             return False
 
@@ -1008,7 +1002,7 @@ class spy:
 
 
     def inventory( self ):
-        takedir = os.path.expandvars(_takeDir)
+        takedir = _takeDir()
 
         if not os.path.isdir(takedir) or not next(os.scandir(takedir), None):
             self.__myScreen.putmsg("No files taken")
@@ -1029,7 +1023,7 @@ class spy:
         self.__myScreen.cmdline()
         ok = True
         count = 0
-        takedir = os.path.expandvars(_takeDir)
+        takedir = _takeDir()
         files = os.listdir(takedir)
         for filename in files:
             path = os.path.join(takedir, filename)
