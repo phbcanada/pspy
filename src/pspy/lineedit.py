@@ -132,6 +132,86 @@ def complete_path( text, dirs_only=False ):
     return (start, matches)
 
 
+# Characters a file name needs escaped in a shell command. "%" is pspy's
+# own: the command prompt replaces it with the picked files unless it's
+# written "\%".
+_SHELL_SPECIAL = set(" \t\n\\'\"$`&|;<>()*?[]{}#~!%")
+_WORD_BREAKS   = set(";&|<>()=")
+
+
+def _shell_escape( name, quote ):
+    """name escaped for the quoting context quote (None, "'" or '"')."""
+    if quote == "'":
+        return name.replace("'", "'\\''").replace("%", "\\%")
+    if quote == '"':
+        return "".join("\\" + c if c in '"\\$`%' else c for c in name)
+    return "".join("\\" + c if c in _SHELL_SPECIAL else c for c in name)
+
+
+def complete_shell_word( text ):
+    """Completer for the shell command prompt. Completes the file name in
+    the last word of text (words end at unquoted blanks and at ; & | < >
+    ( ) =), reading the word as the shell would: quotes and backslashes
+    are removed for the lookup, which complete_path() does. Matches are
+    escaped to suit where the name starts: backslashes outside quotes,
+    or inside the quote that's open there, which a file (not a directory,
+    so Tab can carry on into it) then closes.
+
+    Returns (start, matches) as LineEditor's completer must."""
+    start = 0
+    chars, raws, quotes = [], [], []    # the word unquoted; each char's
+                                        # index in text, and its quoting
+    def add( c, i ):
+        chars.append(c); raws.append(i); quotes.append(quote)
+
+    quote = None
+    i = 0
+    while i < len(text):
+        c = text[i]
+        nxt = text[i+1] if i + 1 < len(text) else ""
+        if quote == "'":
+            if c == "'":
+                quote = None
+            elif c == "\\" and nxt == "%":
+                add(nxt, i + 1); i += 1
+            else:
+                add(c, i)
+        elif quote == '"':
+            if c == '"':
+                quote = None
+            elif c == "\\" and nxt and nxt in '"\\$`%\n':
+                add(nxt, i + 1); i += 1
+            else:
+                add(c, i)
+        elif c == "\\":
+            if nxt:
+                add(nxt, i + 1); i += 1
+        elif c in "'\"":
+            quote = c
+        elif c.isspace() or c in _WORD_BREAKS:
+            start = i + 1
+            chars, raws, quotes = [], [], []
+        else:
+            add(c, i)
+        i += 1
+
+    (cstart, matches) = complete_path("".join(chars))
+    # Replace from just after the "/" that ends the directory part (or
+    # from the start of the word), in the quoting in force there.
+    if cstart:
+        (start, quote) = (raws[cstart-1] + 1, quotes[cstart-1])
+    else:
+        quote = None
+
+    result = []
+    for m in matches:
+        s = _shell_escape(m, quote)
+        if quote and not m.endswith("/"):
+            s += quote
+        result.append(s)
+    return (start, result)
+
+
 # --- Word motions (vi's definitions) ------------------------------------
 
 def _kind( c, big ):

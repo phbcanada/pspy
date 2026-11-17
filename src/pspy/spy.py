@@ -2,7 +2,7 @@ import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.as
 
 from .directory import *
 from .listeditor import *
-from .lineedit import LineEditor, complete_path, expand_history_ref
+from .lineedit import LineEditor, complete_path, complete_shell_word, expand_history_ref
 from . import config as pspyconfig, symbols
 
 _dbg = None
@@ -549,7 +549,8 @@ class spy:
 
     def shellInput( self ):
         history = self.__myCommandHistory
-        what = self.getInput("!", None, False, history, "Commands:")
+        what = self.getInput("!", None, False, history, "Commands:",
+                completer=complete_shell_word)
         if not what or not what.strip():
             return True
 
@@ -583,7 +584,8 @@ class spy:
         # pass the answer to the command as $INPUT (Escape/Ctrl-C cancels).
         env = None
         if binding.prompt:
-            answer = self.getInput(binding.prompt, None, False)
+            answer = self.getInput(binding.prompt, None, False,
+                    completer=complete_path)
             if answer is None:
                 self.__myScreen.cmdline()
                 return True

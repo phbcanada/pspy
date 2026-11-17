@@ -2,7 +2,7 @@ import curses
 
 import pytest
 
-from pspy.lineedit import ACCEPT, LineEditor, complete_path
+from pspy.lineedit import ACCEPT, LineEditor, complete_path, complete_shell_word
 
 
 def feed(ed, *keys):
@@ -124,3 +124,36 @@ def test_complete_path_expands_tilde_but_keeps_it(tree, monkeypatch):
 
 def test_complete_path_missing_directory(tree):
     assert complete_path("nope/x") == (5, [])
+
+
+@pytest.fixture
+def awkward(tree):
+    (tree / "My Docs").mkdir()
+    (tree / "My Docs" / "it's 50%.txt").write_text("x")
+    (tree / "beta" / "b.txt").write_text("x")
+    return tree
+
+
+def test_shell_completes_the_last_word(awkward):
+    assert complete_shell_word("ls -l al") == (6, ["alfile", "alpha/"])
+    assert complete_shell_word("cat beta/b") == (9, ["b.txt"])
+    assert complete_shell_word("ls beta/ >al") == (10, ["alfile", "alpha/"])
+    assert complete_shell_word("make --file=al") == (12, ["alfile", "alpha/"])
+
+
+def test_shell_escapes_unquoted_names(awkward):
+    assert complete_shell_word("ls My") == (3, ["My\\ Docs/"])
+    assert complete_shell_word("ls My\\ Docs/i") == (12, ["it\\'s\\ 50\\%.txt"])
+
+
+def test_shell_completes_inside_quotes(awkward):
+    # The quote stays open for a directory and closes after a file.
+    assert complete_shell_word("ls 'My") == (3, ["My\\ Docs/"])
+    assert complete_shell_word("ls 'My Docs/i") == (12, ["it'\\''s 50\\%.txt'"])
+    assert complete_shell_word('ls "My Docs/i') == (12, ['it\'s 50\\%.txt"'])
+
+
+def test_shell_completion_in_the_editor(awkward):
+    ed = LineEditor("vi My", completer=complete_shell_word)
+    feed(ed, "\t", "\t")
+    assert ed.text == "vi My\\ Docs/it\\'s\\ 50\\%.txt"
