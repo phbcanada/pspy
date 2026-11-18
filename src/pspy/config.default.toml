@@ -17,7 +17,7 @@
 
 
 [display]
-# Symbols on screen: "unicode" draws directories as ▸, picks as ✓ and
+# Symbols on screen: "unicode" draws directories as ►, picks as ✱ and
 # cut-off names with …; "ascii" uses * + and ... instead. "auto" uses
 # Unicode when the locale is UTF-8 (LANG or LC_ALL ending in .UTF-8).
 symbols = "auto"

@@ -15,8 +15,8 @@ import codecs, locale
 from types import SimpleNamespace
 
 UNICODE = SimpleNamespace(
-    dir      = "▸",        # ▸  before a directory name
-    pick     = "✓",        # ✓  before a picked name
+    dir      = "►",        # ►  before a directory name
+    pick     = "✱",        # ✱  before a picked name
     head     = "▌ ",       # ▌  start of the top line
     ellipsis = "…",        # …  start of a path cut on the left
     more     = "…",        # …  end of a name cut on the right
