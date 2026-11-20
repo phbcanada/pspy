@@ -317,7 +317,9 @@ class spy:
 
 
     def setDirectory( self, target, lookfor=None ):
-        if not target:
+        # Not "if not target": a directory object is false when its path
+        # isn't a directory, and that case needs the error message below.
+        if target is None or target == "":
             return False
 
         fromdir = self.__myScreen.getContent()
@@ -347,8 +349,9 @@ class spy:
         if hasattr(target, "name"):
             target = target.name()
 
-        self.__myScreen.putmsg("Could not enter: %s (%s)" % (target, error))
-        self.__myScreen.reposition()
+        # Deferred so it shows once the screen is redrawn: written now it
+        # can land on the bottom row (after a prompt) and be overwritten.
+        self.__myScreen.defermsg("Cannot enter %s: %s" % (target, error))
         return False
 
 
@@ -406,8 +409,9 @@ class spy:
             if history:
                 self.jumpHistoryPush( fromdir )
         else:
-            self.__myScreen.putmsg("Could not jump to %s" % where)
-            self.__myScreen.pause()
+            # setDirectory has queued the error message; redraw to show it
+            # and to put back the title line the feedback replaced.
+            self.__myScreen.damaged()
 
 
     def enterDirectory( self, these ):

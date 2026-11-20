@@ -1,4 +1,4 @@
-import  fnmatch, os, shlex, subprocess, sys, traceback
+import  fnmatch, os, shlex, stat, subprocess, sys, traceback
 from . import symbols
 
 _extensionMap = { \
@@ -290,18 +290,22 @@ class directory:
     
 
     def modified( self ):
+        self.__myStats = None
         try:
-            if os.path.isdir( self.__myPath ):
-                stats = os.stat( self.__myPath )
+            stats = os.stat( self.__myPath )
+            if stat.S_ISDIR( stats.st_mode ):
                 self.__myStats = stats
                 self.__myError = "No Error"
 
                 return (stats.st_mtime > self.__myModTime) \
                     or (stats.st_size != self.__myDirSize)
 
-        except (OSError, TypeError):
+            self.__myError = "Not a directory"
+
+        except OSError as e:
+            self.__myError = e.strerror or "Stat %s failed" % self.__myPath
+        except TypeError:
             self.__myError = "Stat %s failed" % self.__myPath
-            self.__myStats = None
 
         # Can't stat so make it empty:
         self.__myContents[0] = []
