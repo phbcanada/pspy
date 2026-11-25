@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 """pspy: a curses file browser and command launcher."""
 
 import argparse, sys

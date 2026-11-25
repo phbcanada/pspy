@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 """A directory object for a path that isn't a usable directory must say why,
 so a failed jump can tell the user."""
 

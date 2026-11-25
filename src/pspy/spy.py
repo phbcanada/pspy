@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.ascii
 
 from .directory import *
@@ -153,10 +156,6 @@ class spy:
     def __loadHistory( self, name ):
         assert( isinstance( name, str ) )
         target = os.path.join(_pspyDir(), name)
-
-        if not os.path.isfile(target):
-            # Older still: ~/.pspy.<name>
-            target = paths.legacy_dir() + "." + name
 
         result = []
         try:

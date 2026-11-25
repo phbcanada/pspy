@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 """Line editing with history, in the style of the original spy's led.c.
 
 LineEditor holds the text being edited and handles one key at a time.

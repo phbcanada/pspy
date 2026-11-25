@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 """Settings: built-in key bindings plus overrides from the user's
 config.toml (see paths.py for where it lives), and display options.
 

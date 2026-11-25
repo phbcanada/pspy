@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 """The "?" history list: a full-screen numbered list of history entries,
 oldest at the top and most recent (number 1) at the bottom, like the
 original spy's.

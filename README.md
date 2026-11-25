@@ -1,9 +1,8 @@
 # pspy
 
 A full-screen file browser and command launcher for the terminal, built on
-curses. It's a Python descendant of `spy`, an old C program. You move
-through directories with vi keys, pick files, and run shell commands on
-them, with `%` standing for the picked files.
+curses. You move through directories with vi keys, pick files, and run
+shell commands on them, with `%` standing for the picked files.
 
 - vi-style movement (`h j k l`, `^f`/`^b`), searching (`/`, `n`, `N`) and
   jumping to any directory (`J`)
@@ -14,6 +13,12 @@ them, with `%` standing for the picked files.
 - "take" and "drop" to carry files from one directory to another
 - every key can be rebound in a TOML config file, including keys that
   run your own shell commands
+
+## History
+
+pspy is a Python rewrite of a C program I wrote in the early 1980s. Over
+the years that program went by several names: `vsh` (visual shell), `spy`,
+and `hi` (HCR Interface).
 
 ## Install
 
@@ -53,26 +58,6 @@ it lists the problem before starting and uses the default for that key.
 pspy keeps its command and jump history, taken files and trash in
 `~/.local/state/pspy` (or `$XDG_STATE_HOME/pspy`).
 
-If you have a config for the original `spy`, `python -m pspy.convert`
-turns a `~/.spyrc` into pspy's format.
-
-### Upgrading from ~/.pspy
-
-Earlier versions kept everything in `~/.pspy`. pspy keeps using that
-directory until the new locations exist. To move across:
-
-```bash
-mkdir -p ~/.config/pspy ~/.local/state
-```
-
-```bash
-mv ~/.pspy/config.toml ~/.config/pspy/
-```
-
-```bash
-mv ~/.pspy ~/.local/state/pspy
-```
-
 ## Working on pspy
 
 ```bash
@@ -80,3 +65,7 @@ make run        # run from the source tree
 make test       # run the tests
 make install    # editable install with pipx, so source changes apply at once
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

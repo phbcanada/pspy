@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 """pspy must exit when its terminal goes away, not spin at 100% CPU.
 
 Runs pspy on a pseudo-terminal, closes the master side (which is what

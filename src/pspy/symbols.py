@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 """The symbols pspy draws on screen: Unicode where the terminal can show
 it, plain ASCII otherwise. Chosen once at startup with use(), from the
 [display] symbols setting in the config ("auto", "unicode" or "ascii").

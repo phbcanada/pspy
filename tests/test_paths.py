@@ -1,4 +1,5 @@
-import os
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
 
 import pytest
 
@@ -32,19 +33,6 @@ def test_relative_xdg_variables_are_ignored(home, monkeypatch):
     assert paths.config_path() == str(home / ".config/pspy/config.toml")
 
 
-def test_old_location_is_used_until_the_new_one_exists(home):
-    (home / ".pspy").mkdir()
-    (home / ".pspy/config.toml").write_text("")
-    assert paths.config_path() == str(home / ".pspy/config.toml")
-    assert paths.state_dir() == str(home / ".pspy")
-
-    (home / ".config/pspy").mkdir(parents=True)
-    (home / ".config/pspy/config.toml").write_text("")
-    (home / ".local/state/pspy").mkdir(parents=True)
-    assert paths.config_path() == str(home / ".config/pspy/config.toml")
-    assert paths.state_dir() == str(home / ".local/state/pspy")
-
-
 def test_init_config_writes_the_defaults_once(home, capsys):
     main(["--init-config"])
     path = home / ".config/pspy/config.toml"
@@ -55,10 +43,3 @@ def test_init_config_writes_the_defaults_once(home, capsys):
     main(["--init-config"])
     assert path.read_text() == "# mine\n"
     assert capsys.readouterr().out == f"Keeping your existing {path}\n"
-
-
-def test_init_config_respects_an_old_config(home):
-    (home / ".pspy").mkdir()
-    (home / ".pspy/config.toml").write_text("# old\n")
-    assert config.init_config() == (str(home / ".pspy/config.toml"), False)
-    assert not (home / ".config").exists()

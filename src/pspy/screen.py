@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
 import curses, curses.ascii, os, signal, sys, termios, time, traceback
 from . import lineedit, mytty, symbols
 

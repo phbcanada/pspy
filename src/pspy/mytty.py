@@ -1,6 +1,8 @@
-"""Terminal utilities."""
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+# Based on Python's tty module by Steen Lumholt (PSF License).
 
-# Author: Steen Lumholt. Paul Breslin.
+"""Terminal utilities."""
 
 from termios import *
 

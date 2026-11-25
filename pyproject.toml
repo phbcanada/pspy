@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,7 @@ name = "pspy"
 version = "0.2.0"
 description = "A curses file browser and command launcher"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"   # tomllib
 
 [project.urls]
