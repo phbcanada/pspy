@@ -79,6 +79,14 @@ def concatenate( strings ):
     return sum
 
 
+def _cap( name ):
+    """A terminfo string capability, or b'' if the terminal lacks it."""
+    try:
+        return curses.tigetstr(name) or b''
+    except curses.error:
+        return b''
+
+
 def _raw():
     # Cygwin hack: delay raw mode to allow cooked output to drain.
     # time.sleep(0.01)
@@ -209,6 +217,7 @@ class screen:
         self.__myLost       = False
         self.__myReadErrors = 0
         self.__myLastError  = 0.0
+        self.__myPausePrompt = False   # pause prompt showing on the normal screen
 
         # Don't install a SIGWINCH handler here: it would replace the one
         # ncurses installs in initscr(), and then ncurses never learns the
@@ -308,6 +317,17 @@ class screen:
 #           sys.stdout.flush()
 #       else:
 
+        if curses.isendwin():
+            # Still on the normal screen after a command: prompt there, so
+            # the output stays put and scrolls while we wait for the key.
+            out = sys.stdout.buffer
+            out.write(_cap('smso') + b'[Hit any key to continue]' + _cap('rmso'))
+            out.flush()
+            self.__myPausePrompt = True
+            self.damaged()
+            self.delayRefresh()
+            return
+
         # assume we don't know where we are:
         self.nowhere()
         self.putmsg2("[Hit any key to continue]", True)
@@ -373,6 +393,20 @@ class screen:
             self.error('putxy')
 
 
+    def leaveScreen( self ):
+        """Leave curses for the terminal's normal screen, so command output
+        lands in its scrollback. On the alternate screen curses uses there
+        is no scrollback, and terminals turn the scroll wheel into arrow
+        keys, which would move the cursor instead of scrolling the output.
+        The next refresh() returns to the alternate screen."""
+        global _window
+        if _window is None or curses.isendwin():
+            return
+        _window.refresh()       # nothing pending, so getch() won't refresh
+        curses.def_prog_mode()  # the refresh that comes back restores this
+        curses.endwin()
+
+
     # spawnArgv has the option of bypassing the shell and trying to execute the
     # specified target directly:
     def spawnArgv( self, argv ):
@@ -382,6 +416,7 @@ class screen:
     # spawnCommand must run a shell in order to pick up aliases and such
     def spawnCommand( self, cmd, dopause=True, doecho=False, env=None ):
         status = 0
+        self.leaveScreen()
         self.pushcooked()
 
         if doecho:
@@ -484,6 +519,7 @@ class screen:
                 self.__readFailed()     # e.g. interrupted; try again
                 continue
             self.__myReadErrors = 0
+            self.__erasePausePrompt()
             return key
 
 
@@ -499,7 +535,20 @@ class screen:
             self.__readFailed()
             return None
         self.__myReadErrors = 0
+        self.__erasePausePrompt()
         return ch
+
+
+    def __erasePausePrompt( self ):
+        """Once its key is read, erase a pause prompt left on the normal
+        screen, so it doesn't stay in the scrollback and later output
+        (such as the messages on quitting) starts on a clean line."""
+        if self.__myPausePrompt:
+            self.__myPausePrompt = False
+            if curses.isendwin():
+                out = sys.stdout.buffer
+                out.write(b'\r' + _cap('el'))
+                out.flush()
 
 
     def rows( self ):
