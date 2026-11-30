@@ -180,6 +180,36 @@ def parse_key( text ):
     raise ValueError(f"unknown key {text!r}")
 
 
+def key_name( key ):
+    """The config notation for a key as getch() delivers it, the reverse of
+    parse_key(): "x", "^t", "<up>". Keys the notation has no name for fall
+    back to curses' own name, or the key code."""
+    if isinstance(key, str) and len(key) == 1:
+        code = ord(key)
+        if key == " ":
+            return "<space>"
+        if code == 0x1B:
+            return "<esc>"
+        if key == "\t":
+            return "<tab>"
+        if code < 0x20 or code == 0x7F:
+            return "^" + chr(code ^ 0x40).lower()
+        return key
+
+    if isinstance(key, int):
+        for name, value in _NAMED_KEYS.items():
+            if value == key:
+                return f"<{name}>"
+        if 0 <= key < 0x80:
+            return key_name(chr(key))
+        try:
+            return curses.keyname(key).decode("ascii", "replace")
+        except (ValueError, curses.error):
+            return f"key code {key}"
+
+    return repr(key)
+
+
 def default_bindings():
     """The built-in bindings, already parsed: (keys, shell)."""
     keys  = { parse_key(k): a for k, a in DEFAULT_KEYS.items() }

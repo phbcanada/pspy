@@ -1114,7 +1114,7 @@ class spy:
         return key in self.__myAfterPauseKeys
 
 
-    def handleSpecialKeys( self, key ):
+    def handleSpecialKeys( self, key, report=True ):
         if isinstance(key, int):
             special = self.__myBindings.get(key)
             if callable(special):
@@ -1124,16 +1124,25 @@ class spy:
                     self.__myScreen.ouch()
                     return (True, True)
 
-            # Ignore non-ascii keys from here on...
+            # Special keys (arrows, function keys...) stop here.
             # I18n??
             if key <= 0 or key > 255:
+                if report:
+                    self.unboundKey( key )
                 return (True, True)
 
         return (False, False)
 
 
+    def unboundKey( self, key ):
+        name = pspyconfig.key_name( key )
+        self.__myScreen.putmsg("Key %s is not bound to anything (see [keys] in config.toml)" % name)
+        self.__myScreen.reposition()
+
+
     def inputNoRedraw( self, key ):
-        (status, handled) = self.handleSpecialKeys( key )
+        # Any key dismisses the pause, so don't complain about unbound ones.
+        (status, handled) = self.handleSpecialKeys( key, report=False )
         if handled:
             return status
 
@@ -1163,12 +1172,7 @@ class spy:
                 except:
                     self.__myScreen.ouch()
             else:
-                self.__myScreen.putmsg("Hunh? %s" % key)
-
-                self.__myScreen.cmdline()
-                self.__myScreen.put('%s [%s] [%d]' % (type(key), key, ord(key[0])))
-                self.__myScreen.reposition()
-        
+                self.unboundKey( key )
                 if ord(key[0]) == curses.ascii.FF:
                     self.__myScreen.damaged()
 

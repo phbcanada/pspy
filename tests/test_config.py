@@ -172,3 +172,23 @@ def test_display_symbols_invalid(value):
 def test_display_unknown_setting():
     c = config.parse({"display": {"colour": "yes"}})
     assert len(c.problems) == 1
+
+
+@pytest.mark.parametrize("key, expected", [
+    ("x",                   "x"),
+    ("\x07",                "^g"),
+    ("\x7f",                "^?"),
+    ("\x1b",                "<esc>"),
+    (" ",                   "<space>"),
+    ("\t",                  "<tab>"),
+    (curses.KEY_UP,         "<up>"),
+    (curses.KEY_F0 + 5,     "<f5>"),
+    (ord("z"),              "z"),
+])
+def test_key_name(key, expected):
+    assert config.key_name(key) == expected
+
+
+@pytest.mark.parametrize("text", ["x", "^g", "^t", "<up>", "<pgdn>", "<f12>", "<esc>"])
+def test_key_name_round_trips(text):
+    assert config.key_name(parse_key(text)) == text
