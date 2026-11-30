@@ -6,6 +6,7 @@ import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.as
 from .directory import *
 from .listeditor import *
 from .lineedit import LineEditor, complete_path, complete_shell_word, expand_history_ref
+from .danger import is_destructive
 from . import config as pspyconfig, paths, symbols
 
 _dbg = None
@@ -611,6 +612,17 @@ class spy:
     def shellRepeat( self ):
         if len(self.__myCommandHistory) > 0:
             last = self.__myCommandHistory[-1]
+
+            # % may now mean different files than last time, so show what
+            # a destructive command would really run and ask first.
+            if is_destructive( last ):
+                expanded = self.expandFiles( last ) or last
+                if len(expanded) > 60:
+                    expanded = expanded[:57] + "..."
+                if not self.confirm( "Repeat %s? " % expanded ):
+                    self.__myScreen.cmdline()
+                    return True
+
             self.shellString( last, True )
         return True
 
