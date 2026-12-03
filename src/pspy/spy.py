@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.ascii
+from collections import OrderedDict
 
 from .directory import *
 from .listeditor import *
@@ -20,6 +21,8 @@ def DEBUG(string):
     if _dbg is not None: _dbg.write( string )
 
 _maxHistoryLength = 100
+# How many recently visited directories keep their picks and cursor.
+_maxVisitedDirs = 100
 # Where pspy keeps its history, taken files and trash: see paths.py.
 _pspyDir  = paths.state_dir
 _takeDir  = paths.take_dir
@@ -44,6 +47,9 @@ class spy:
         self.__myStarted = False
         self.__myJumpHistory = []
         self.__myCommandHistory = []
+        # Directories visited by any means (Enter, "..", jump), most recent
+        # last, so coming back to one finds its picks where they were.
+        self.__myVisited = OrderedDict()
         self.__mySearchString = None
 
         printnow( 'Maps...' )
@@ -306,14 +312,23 @@ class spy:
             drive = path[0]
             path = '/' + drive + path[2:]
 
-        # Look for the given path in the history list.
-        # If it isn't there create a new directory object and return it.
+        # Reuse the directory object from a recent visit or the jump
+        # history, so its picks survive; otherwise make a new one.
         abspath = os.path.abspath(path)
-        for d in self.__myJumpHistory:
-            if d.path == abspath:
-                return d
+        found = self.__myVisited.pop(abspath, None)
+        if found is None:
+            for d in self.__myJumpHistory:
+                if d.path == abspath:
+                    found = d
+                    break
+        if found is None:
+            found = directory(abspath)
 
-        return directory(abspath)
+        self.__myVisited[abspath] = found
+        while len(self.__myVisited) > _maxVisitedDirs:
+            self.__myVisited.popitem(last=False)
+
+        return found
 
 
     def setDirectory( self, target, lookfor=None ):
