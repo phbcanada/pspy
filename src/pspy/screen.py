@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Paul Breslin
 # SPDX-License-Identifier: MIT
 
-import curses, curses.ascii, os, signal, sys, termios, time, traceback
+import curses, curses.ascii, os, shutil, signal, sys, termios, time, traceback
 from . import lineedit, mytty, symbols
 
 _dbg = None
@@ -418,6 +418,7 @@ class screen:
         status = 0
         self.leaveScreen()
         self.pushcooked()
+        self.__separator()
 
         if doecho:
             sys.stdout.write(cmd)
@@ -436,6 +437,23 @@ class screen:
         return status
 
     
+    def __separator( self ):
+        """On the normal screen, draw a dim line across the terminal before
+        a command's output, so it's easy to find where the newest output
+        starts when scrolling back."""
+        if not curses.isendwin():
+            return
+        width = shutil.get_terminal_size().columns
+        # One column short, so terminals that wrap at the last column don't
+        # leave an extra blank line.
+        rule = (symbols.S.rule * (width - 1)).encode(
+                    sys.stdout.encoding or 'utf-8', errors='replace')
+        out = sys.stdout.buffer
+        sys.stdout.flush()
+        out.write(b'\r' + _cap('dim') + rule + _cap('sgr0') + b'\r\n')
+        out.flush()
+
+
     def expand( self, string ):
         if string:
             string = os.path.expanduser(string) 

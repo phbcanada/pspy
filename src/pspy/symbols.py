@@ -27,6 +27,7 @@ UNICODE = SimpleNamespace(
     prevpage = "◂",        # ◂  earlier pages exist
     nextpage = "▸",        # ▸  later pages exist
     empty    = "∅ empty",  # ∅
+    rule     = "─",        # ─  separator line above a shell command's output
 )
 
 ASCII = SimpleNamespace(
@@ -39,6 +40,7 @@ ASCII = SimpleNamespace(
     prevpage = "<",
     nextpage = ">",
     empty    = "<Empty>",
+    rule     = "-",
 )
 
 S = ASCII
