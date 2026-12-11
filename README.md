@@ -24,8 +24,9 @@ and `hi` (HCR Interface).
 
 pspy needs Python 3.11 or later. It's written for macOS. Other Unix
 systems should mostly work, but opening a file in its default application
-uses `/usr/bin/open` on macOS and `xdg-open` elsewhere, unless you set
-`$LAUNCHER`. On macOS Enter opens a text file in its desktop app; elsewhere
+uses `/usr/bin/open` on macOS and, elsewhere, `xdg-open` when pspy runs in
+a desktop session (`$DISPLAY` or `$WAYLAND_DISPLAY` set; not over ssh),
+unless you set `$LAUNCHER`. On macOS Enter opens a text file in its desktop app; elsewhere
 it uses `$VISUAL` or `$EDITOR` (by default the first of vim, vi or nano).
 
 With [uv](https://docs.astral.sh/uv/):

@@ -68,11 +68,13 @@ def test_missing_launcher_says_so( tmp_path, monkeypatch ):
 def test_no_launcher_says_so( tmp_path, monkeypatch ):
     (s, screen) = _spy(tmp_path, monkeypatch, "")
     s.application([direntry("song.mp3", False)])
-    assert screen.msgs == ["Nothing set to open song.mp3: set $LAUNCHER"]
+    assert screen.msgs == ["Can't display song.mp3"]
 
 
 def test_default_opener_on_linux( monkeypatch ):
     monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
     monkeypatch.setattr(spymod.shutil, "which",
             lambda name: "/usr/bin/xdg-open" if name == "xdg-open" else None)
     assert spymod._defaultOpener() == "/usr/bin/xdg-open"
@@ -98,7 +100,7 @@ def test_no_editor_says_so( tmp_path, monkeypatch ):
     (s, screen) = _spy(tmp_path, monkeypatch, "")
     s.VISUAL = s.EDITOR = ""
     s.openEditor([direntry("notes.txt", False)])
-    assert screen.msgs == ["No editor: set $EDITOR"]
+    assert screen.msgs == ["Can't edit notes.txt"]
 
 
 def test_editor_failure_says_status( tmp_path, monkeypatch ):
@@ -121,3 +123,37 @@ def test_linux_editor_defaults( monkeypatch ):
             lambda name: "/usr/bin/vi" if name == "vi" else None)
     assert spymod._defaultVisual() == ""
     assert spymod._defaultEditor() == "/usr/bin/vi"
+
+
+def test_no_opener_without_a_desktop( monkeypatch ):
+    # Over ssh xdg-open can't reach a desktop, so don't use it.
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(spymod.shutil, "which", lambda name: "/usr/bin/" + name)
+    assert spymod._defaultOpener() == ""
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert spymod._defaultOpener() == "/usr/bin/xdg-open"
+
+
+class _Entry( direntry ):
+    def __init__( self, text, kind ):
+        super().__init__(text, False)
+        self.kind = kind
+
+    def classify( self ):
+        return self.kind
+
+
+def test_enter_on_undisplayable_file_says_cant_edit( tmp_path, monkeypatch ):
+    (s, screen) = _spy(tmp_path, monkeypatch, "")
+    s.edit(_Entry("song.mp3", "application"))
+    assert screen.msgs == ["Can't edit song.mp3"]
+    s.display([_Entry("song.mp3", "application")])
+    assert screen.msgs[-1] == "Can't display song.mp3"
+
+
+def test_unknown_type_says_cant_display( tmp_path, monkeypatch ):
+    (s, screen) = _spy(tmp_path, monkeypatch, "/usr/bin/true")
+    s.display([_Entry("a.out", "unknown")])
+    assert screen.msgs == ["Can't display a.out"]

@@ -41,9 +41,13 @@ def printnow(*args):
 
 def _defaultOpener():
     """The program that opens a file in its desktop app: macOS `open`,
-    elsewhere `xdg-open` if installed, else none (pspy then says so)."""
+    elsewhere `xdg-open`, but only inside a desktop session: without one
+    (over ssh, say) it can't reach a desktop and may run a terminal
+    program out of sight. With none, pspy says it can't display the file."""
     if sys.platform == "darwin":
         return "/usr/bin/open"
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return ""
     return shutil.which("xdg-open") or ""
 
 def _defaultVisual():
@@ -92,6 +96,10 @@ class spy:
 
 
     def __initMaps( self, config ):
+        # What the key asked for, for "Can't display/edit ..." messages:
+        # Enter falls back to displaying files it can't edit.
+        self.__myAction = "display"
+
         self.__myDisplayMap = { \
             'directory'     : self.enterDirectory,
             'image'         : self.displayImage,
@@ -271,7 +279,8 @@ class spy:
 
     def unknown( self, args ):
         # Key handlers return False only to quit pspy.
-        self.__myScreen.putmsg("Unknown target type.")
+        name = args[0].gettext() + (" ..." if len(args) > 1 else "")
+        self.__myScreen.putmsg("Can't %s %s" % (self.__myAction, name))
         self.__myScreen.reposition()
         return True
 
@@ -283,9 +292,7 @@ class spy:
     def application( self, args ):
         name = args[0].gettext() + (" ..." if len(args) > 1 else "")
         if not self.LAUNCHER:
-            self.__myScreen.putmsg("Nothing set to open %s: set $LAUNCHER" % name)
-            self.__myScreen.reposition()
-            return True
+            return self.unknown( args )
 
         # The launcher (macOS `open`) hands the file to a desktop app and
         # returns at once, so run it without leaving curses and show any
@@ -481,13 +488,13 @@ class spy:
 
 
     def openEditor( self, args ):
-        self.__myScreen.tobottomline()
-        self.__myScreen.refresh()
         editor = self.VISUAL or self.EDITOR
         if not editor:
-            self.__myScreen.defermsg("No editor: set $EDITOR")
-            self.__myScreen.damaged()
+            self.__myScreen.putmsg("Can't edit %s" % args[0].gettext())
+            self.__myScreen.reposition()
             return True
+        self.__myScreen.tobottomline()
+        self.__myScreen.refresh()
         self.runExternalArgv( editor, [x.gettext() for x in args],
                 " (set $VISUAL or $EDITOR)" )
         return True
@@ -775,12 +782,7 @@ class spy:
                 method = self.__myDisplayMap[type]
                 return method( these )
 
-            what = these[0].name()
-            if len(these) > 1:
-                what += " ..."
-
-            self.__myScreen.putmsg("Don't know how to display %s" % what)
-            self.__myScreen.reposition()
+            return self.unknown( these )
         return True
 
 
@@ -798,7 +800,11 @@ class spy:
             return method( [what] )
 
         # If we can't edit it then at least try to display it:
-        return self.display( [what] )
+        self.__myAction = "edit"
+        try:
+            return self.display( [what] )
+        finally:
+            self.__myAction = "display"
 
 
     def pick( self ):
