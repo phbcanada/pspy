@@ -38,6 +38,27 @@ def printnow(*args):
 
 # Old version subclassed the screen class but this was totally confusing.
 # Now making the screen class an instance variable inside "spy".
+
+def _defaultOpener():
+    """The program that opens a file in its desktop app: macOS `open`,
+    elsewhere `xdg-open` if installed, else none (pspy then says so)."""
+    if sys.platform == "darwin":
+        return "/usr/bin/open"
+    return shutil.which("xdg-open") or ""
+
+def _defaultVisual():
+    """Text files open in their desktop app on macOS; elsewhere Enter
+    uses $EDITOR in the terminal, which works over ssh too."""
+    return "/usr/bin/open" if sys.platform == "darwin" else ""
+
+def _defaultEditor():
+    for name in ("vim", "vi", "nano"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return ""
+
+
 class spy:
     def __init__( self, config=None ):
         # ENABLEDEBUG()
@@ -180,13 +201,24 @@ class spy:
         return result
 
 
-    def runExternalArgv( self, cmd, argv ):
+    def runExternalArgv( self, cmd, argv, hint="" ):
         # To do: set environment variables: CURRENT, PICKED
+        # The program takes over the terminal and the screen is redrawn
+        # after, so any complaint is deferred to show once that's done.
         result = None
         if cmd:
+            if not shutil.which( cmd ):
+                self.__myScreen.defermsg("Cannot run %s: not found%s" % (cmd, hint))
+                self.__myScreen.damaged()
+                return 127
             result = self.__myScreen.spawnArgv( [cmd] + argv )
             self.checkContent()
             self.__myScreen.damaged()
+            if result == 127:
+                self.__myScreen.defermsg("Cannot run %s%s" % (cmd, hint))
+            elif result:
+                self.__myScreen.defermsg("%s exited with status %d"
+                        % (os.path.basename(cmd), result))
 
         return result
 
@@ -208,13 +240,14 @@ class spy:
 
     def displayImage( self, args ):
         if not self.IMAGEVIEW:
-            return self.unknown( args )
+            return self.application( args )
 
         self.__myScreen.tobottomline()
         self.__myScreen.refresh()
         # Quoted args:
         # self.runExternalArgv( self.IMAGEVIEW, [x.arg() for x in args] )
-        self.runExternalArgv( self.IMAGEVIEW, [x.gettext() for x in args] )
+        self.runExternalArgv( self.IMAGEVIEW, [x.gettext() for x in args],
+                " (set $IMAGEVIEW)" )
         return True
 
 
@@ -227,7 +260,8 @@ class spy:
         self.__myScreen.refresh()
         # Quoted args:
         # self.runExternalArgv( self.PAGER, [x.arg() for x in args] )
-        self.runExternalArgv( self.PAGER, [x.gettext() for x in args] )
+        self.runExternalArgv( self.PAGER, [x.gettext() for x in args],
+                " (set $PAGER)" )
         return True
 
 
@@ -247,8 +281,11 @@ class spy:
 
 
     def application( self, args ):
+        name = args[0].gettext() + (" ..." if len(args) > 1 else "")
         if not self.LAUNCHER:
-            return self.unknown( args )
+            self.__myScreen.putmsg("Nothing set to open %s: set $LAUNCHER" % name)
+            self.__myScreen.reposition()
+            return True
 
         # The launcher (macOS `open`) hands the file to a desktop app and
         # returns at once, so run it without leaving curses and show any
@@ -259,6 +296,7 @@ class spy:
                     capture_output=True, text=True, errors="replace" )
         except OSError as e:
             self.__myScreen.putmsg("Cannot run %s: %s" % (self.LAUNCHER, e.strerror))
+            self.__myScreen.reposition()
             return True
         if result.returncode != 0:
             lines = (result.stderr or result.stdout).strip().splitlines()
@@ -266,8 +304,11 @@ class spy:
             if why.startswith("No application knows how to open"):
                 why = "No application knows how to open %s" % args[0].gettext()
             self.__myScreen.putmsg("%s: %s" % (os.path.basename(self.LAUNCHER), why))
+            self.__myScreen.reposition()
             return True
         self.checkContent()
+        self.__myScreen.putmsg("Opened %s with %s" % (name, os.path.basename(self.LAUNCHER)))
+        self.__myScreen.reposition()
         return True
 
 
@@ -293,11 +334,11 @@ class spy:
             ("TERM",        "xterm"),
             ("COPY",        "/bin/cp"),
             ("MOVE",        "/bin/mv"),
-            ("EDITOR",      "/usr/bin/vim"),
-            ("VISUAL",      "/usr/bin/open"),
+            ("EDITOR",      _defaultEditor()),
+            ("VISUAL",      _defaultVisual()),
             ("PAGER",       "/usr/bin/less"),
-            ("IMAGEVIEW",   "/usr/bin/open"),
-            ("LAUNCHER",    "/usr/bin/open") ]
+            ("IMAGEVIEW",   _defaultOpener()),
+            ("LAUNCHER",    _defaultOpener()) ]
 
         for v, d in vars:
             env = self.__getenv(v, d)
@@ -442,10 +483,13 @@ class spy:
     def openEditor( self, args ):
         self.__myScreen.tobottomline()
         self.__myScreen.refresh()
-        editor = self.VISUAL
-        if  editor is None:
-            editor = self.EDITOR
-        self.runExternalArgv( editor, [x.gettext() for x in args] )
+        editor = self.VISUAL or self.EDITOR
+        if not editor:
+            self.__myScreen.defermsg("No editor: set $EDITOR")
+            self.__myScreen.damaged()
+            return True
+        self.runExternalArgv( editor, [x.gettext() for x in args],
+                " (set $VISUAL or $EDITOR)" )
         return True
 
 
