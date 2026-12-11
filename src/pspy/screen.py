@@ -61,6 +61,20 @@ def _hostname():
     return socket.gethostname().split('.')[0] or "localhost"
 
 
+def tildepath( path, home=None ):
+    """path with the home directory shown as ~, as shell prompts do."""
+    if home is None:
+        home = os.path.expanduser("~")
+    home = home.rstrip("/")
+    if not home:
+        return path         # home is / (or unknown): nothing to shorten
+    if path == home:
+        return "~"
+    if path.startswith(home + "/"):
+        return "~" + path[len(home):]
+    return path
+
+
 class TerminalGone(Exception):
     """pspy's terminal went away: a hang-up (SIGHUP), or key reads that
     keep failing, as they do once the terminal has closed."""
@@ -922,6 +936,7 @@ class screen:
         # hostname:path, like an scp target. A long path is cut on the
         # left, but the host always shows.
         prefix  = _hostname() + ":"
+        head = tildepath(head)
         room = w - len(prefix) - len(showtime) - 2
         head = symbols.clipleft(head, room)
 
