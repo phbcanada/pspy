@@ -128,7 +128,7 @@ DEFAULT_SHELL = {
     "e" : ShellBinding("%"),
     "E" : ShellBinding("chmod +x %"),
     "T" : ShellBinding("touch %"),
-    "f" : ShellBinding("file -I %"),
+    "f" : ShellBinding("file --mime %"),
 }
 
 

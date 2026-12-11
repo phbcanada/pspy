@@ -60,7 +60,7 @@ _executableTypes = {
 
 
 def classify_mime( mime ):
-    """Turn the output of `file -b -I` (e.g. "application/json;
+    """Turn the output of `file -b --mime` (e.g. "application/json;
     charset=us-ascii") into a display class: text, image, application,
     or unknown."""
     mime = mime.strip().split('\n')[0]   # universal binaries give several lines
@@ -157,7 +157,7 @@ class direntry:
         # (no shell, so any filename is safe; "--" stops names starting
         # with "-" being read as options):
         try:
-            result = subprocess.run( ["file", "-b", "-I", "--", myname],
+            result = subprocess.run( ["file", "-b", "--mime", "--", myname],
                     capture_output=True, text=True )
             if result.returncode == 0:
                 return classify_mime( result.stdout.strip() )

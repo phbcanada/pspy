@@ -99,7 +99,7 @@ symbols = "auto"
 "e"  = "%"
 "E"  = "chmod +x %"
 "T"  = "touch %"
-"f"  = "file -I %"
+"f"  = "file --mime %"
 "b"  = { run = "cd $B; make", after_pause = true }
 "B"  = { run = "cd $B; $PAGER LOG_$VARIANT", after_pause = true }
 
