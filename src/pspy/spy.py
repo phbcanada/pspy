@@ -683,6 +683,14 @@ class spy:
         return True
 
 
+    def toggleHidden( self ):
+        directory.showHidden = not directory.showHidden
+        self.checkContent()
+        self.__myScreen.defermsg("%s dot files"
+                % ("Showing" if directory.showHidden else "Hiding"))
+        return True
+
+
     def shellExecute( self, cmd, echo ):
         if cmd:
             self.commandHistoryPush( cmd )

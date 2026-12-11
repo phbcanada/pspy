@@ -42,6 +42,7 @@ ACTIONS = {
     "jump"          : "jumpInput",
     "search"        : "findInput",
     "next"          : "findRepeat",
+    "hidden"        : "toggleHidden",   # hide or show names starting with "."
     "prev"          : "findReverse",
 
     # Picking
@@ -78,6 +79,7 @@ DEFAULT_KEYS = {
     "^j"        : "enter",
     "h"         : "left",
     "H"         : "home",
+    "A"         : "hidden",
     "j"         : "down",
     "J"         : "jump",
     "k"         : "up",

@@ -61,6 +61,7 @@ symbols = "auto"
 "/"       = "search"
 "n"       = "next"
 "N"       = "prev"
+"A"       = "hidden"        # hide or show names starting with "."
 
 # Picking
 "p"       = "pick"

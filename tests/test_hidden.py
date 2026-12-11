@@ -1,0 +1,64 @@
+# Copyright (c) 2026 Paul Breslin
+# SPDX-License-Identifier: MIT
+
+"""The "A" key hides and shows names starting with ".", in every
+directory, and keeps picks on the names still shown."""
+
+import pytest
+
+from pspy import config
+from pspy.directory import directory
+
+
+@pytest.fixture(autouse=True)
+def _restore():
+    yield
+    directory.showHidden = True
+
+
+def _names( d ):
+    return [ x.name() for x in d ]
+
+
+def _tree( tmp_path ):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "src").mkdir()
+    (tmp_path / ".profile").write_text("")
+    (tmp_path / "notes").write_text("")
+    return directory(str(tmp_path))
+
+
+def test_shown_by_default( tmp_path ):
+    d = _tree(tmp_path)
+    assert sorted(_names(d)) == [".git", ".profile", "notes", "src"]
+
+
+def test_toggle_hides_and_shows_without_a_directory_change( tmp_path ):
+    d = _tree(tmp_path)
+    len(d)
+    directory.showHidden = False
+    assert sorted(_names(d)) == ["notes", "src"]
+    directory.showHidden = True
+    assert sorted(_names(d)) == [".git", ".profile", "notes", "src"]
+
+
+def test_applies_to_directories_made_while_hidden( tmp_path ):
+    directory.showHidden = False
+    assert sorted(_names(_tree(tmp_path))) == ["notes", "src"]
+
+
+def test_picks_survive_the_toggle( tmp_path ):
+    d = _tree(tmp_path)
+    for x in d:
+        if x.name() in ("notes", ".profile"):
+            x.pick(True)
+    directory.showHidden = False
+    assert [ x.name() for x in d.getPicked() ] == ["notes"]
+    directory.showHidden = True
+    # A picked name that was hidden is dropped, so nothing unseen is acted on.
+    assert [ x.name() for x in d.getPicked() ] == ["notes"]
+
+
+def test_bound_to_A():
+    assert config.DEFAULT_KEYS["A"] == "hidden"
+    assert config.ACTIONS["hidden"] == "toggleHidden"

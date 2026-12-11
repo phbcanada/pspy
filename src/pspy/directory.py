@@ -168,10 +168,15 @@ class direntry:
 #======================================================================
 
 class directory:
+    # Whether names starting with "." are listed. Shared by every
+    # directory, so the "A" toggle applies wherever you go.
+    showHidden = True
+
     def __init__( self, path=None ):
         self.__myContents = [[], []]
         self.__myClient   = None
         self.__myInUpdate = False
+        self.__myShowHidden = directory.showHidden
         self.__myError = "No Error"
         self.setDir(path)
 
@@ -320,8 +325,16 @@ class directory:
         # Many methods call update to ensure that the directory is up to date.
         # This includes some indirect methods invoked from here so we have to
         # avoid recursive entry:
-        if not self.__myInUpdate and self.modified():
+        if self.__myInUpdate:
+            return
+        changed = self.modified()
+        # A flip of showHidden relists even an unchanged directory, and
+        # keeps the picks on names still listed.
+        toggled = self.__myStats is not None \
+                and self.__myShowHidden != directory.showHidden
+        if changed or toggled:
             self.__myInUpdate = True
+            self.__myShowHidden = directory.showHidden
             self.__myModTime = self.__myStats.st_mtime
             self.__myDirSize = self.__myStats.st_size
             try:
@@ -335,12 +348,16 @@ class directory:
                 oldname  = oldcurrent.name()
                 oldindex = self.getCurrentIndex()
 
+            picked = { x.name() for x in self.getPicked() } if toggled else set()
+            if not directory.showHidden:
+                contents = [ e for e in contents if not e.startswith(".") ]
+
             self.__myContents[0] = []
             self.__myContents[1] = []
             for e in contents:
                 fullpath = os.path.join(self.__myPath, e)
                 isdir = os.path.isdir(fullpath)
-                self.__myContents[isdir].append(direntry(e, isdir))
+                self.__myContents[isdir].append(direntry(e, isdir, e in picked))
 
             self.__myContents[0].sort( key=lambda x: getattr(x, 'text') )
             self.__myContents[1].sort( key=lambda x: getattr(x, 'text') )

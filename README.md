@@ -11,6 +11,7 @@ shell commands on them, with `%` standing for the picked files.
 - a `!` prompt for shell commands, with vi-style line editing, history
   (`?` lists it) and Tab filename completion
 - "take" and "drop" to carry files from one directory to another
+- `A` hides or shows dot files (names starting with `.`)
 - every key can be rebound in a TOML config file, including keys that
   run your own shell commands
 
