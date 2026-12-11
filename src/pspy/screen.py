@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Paul Breslin
 # SPDX-License-Identifier: MIT
 
-import curses, curses.ascii, os, shutil, signal, sys, termios, time, traceback
+import curses, curses.ascii, os, shutil, signal, socket, sys, termios, time, traceback
 from . import lineedit, mytty, symbols
 
 _dbg = None
@@ -55,6 +55,11 @@ def _runChild( argv, env=None ):
     finally:
         for s, handler in saved.items():
             signal.signal(s, handler)
+
+def _hostname():
+    """The short host name, as shell prompts show it (\\h)."""
+    return socket.gethostname().split('.')[0] or "localhost"
+
 
 class TerminalGone(Exception):
     """pspy's terminal went away: a hang-up (SIGHUP), or key reads that
@@ -914,7 +919,9 @@ class screen:
 
         (h, w) = _window.getmaxyx()
 
-        prefix  = symbols.S.head
+        # hostname:path, like an scp target. A long path is cut on the
+        # left, but the host always shows.
+        prefix  = _hostname() + ":"
         room = w - len(prefix) - len(showtime) - 2
         head = symbols.clipleft(head, room)
 
