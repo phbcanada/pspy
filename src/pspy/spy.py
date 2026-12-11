@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Paul Breslin
 # SPDX-License-Identifier: MIT
 
-import signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.ascii
+import errno, signal, os, json, shlex, subprocess, sys, shutil, time, curses, curses.ascii
 from collections import OrderedDict
 
 from .directory import *
@@ -38,6 +38,21 @@ def printnow(*args):
 
 # Old version subclassed the screen class but this was totally confusing.
 # Now making the screen class an instance variable inside "spy".
+
+def _moveLink( link, target ):
+    """Move the symlink link (not what it points to) to target, replacing
+    a file or link already there. Across filesystems, where rename can't
+    work, the link is recreated at target and the original removed."""
+    if os.path.islink(target) or os.path.isfile(target):
+        os.unlink(target)
+    try:
+        os.rename(link, target)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        os.symlink(os.readlink(link), target)
+        os.unlink(link)
+
 
 def _defaultOpener():
     """The program that opens a file in its desktop app: macOS `open`,
@@ -951,7 +966,8 @@ class spy:
 
         print(f"\r\nTrash ({trashdir}):")
         for filename in files:
-            mark = "/" if os.path.isdir(os.path.join(trashdir, filename)) else ""
+            path = os.path.join(trashdir, filename)
+            mark = "@" if os.path.islink(path) else "/" if os.path.isdir(path) else ""
             print(f"\r    {filename}{mark}")
         printnow("\rOK to empty trash? ")
         yn = sys.stdin.readline().rstrip("\r\n")
@@ -964,7 +980,7 @@ class spy:
         for filename in files:
             path = os.path.join(trashdir, filename)
             try:
-                if os.path.isfile(path):
+                if os.path.islink(path) or os.path.isfile(path):
                     os.unlink(path)
                     count += 1
                 elif os.path.isdir(path):
@@ -1011,7 +1027,16 @@ class spy:
         target = os.path.join(trashcan, filename)
         ok = True
         try:
-            if os.path.isfile(filename):
+            # A symlink is checked first: isfile/isdir look through it,
+            # and rmdir on a link to a directory fails with "Not a
+            # directory". The link itself goes to the trash, never what
+            # it points to; a dangling link is trashed the same way.
+            if os.path.islink(filename):
+                if keeptrash:
+                    _moveLink(filename, target)
+                else:
+                    os.unlink(filename)
+            elif os.path.isfile(filename):
                 if keeptrash:
                     shutil.move(filename, target)
                 else:
