@@ -406,6 +406,26 @@ class spy:
             setattr(self.__myScreen, v, env)
 
 
+    def __logicalPath( self, path ):
+        # Resolve path the way the shell's cd does: against the path we
+        # navigated by, not the physical one getcwd() reports, so ".."
+        # out of a symlinked directory goes back where we came from.
+        if not os.path.isabs(path):
+            content = self.__myScreen and self.__myScreen.getContent()
+            if content and content.path:
+                base = content.path
+            else:
+                base = os.getcwd()
+                pwd = os.environ.get("PWD")
+                try:
+                    if pwd and os.path.isabs(pwd) and os.path.samefile(pwd, base):
+                        base = pwd
+                except OSError:
+                    pass
+            path = os.path.join(base, path)
+        return os.path.normpath(path)
+
+
     def getDirectory( self, path ):
 
         # Check for stupid windows drive letter:
@@ -415,7 +435,7 @@ class spy:
 
         # Reuse the directory object from a recent visit or the jump
         # history, so its picks survive; otherwise make a new one.
-        abspath = os.path.abspath(path)
+        abspath = self.__logicalPath(path)
         found = self.__myVisited.pop(abspath, None)
         if found is None:
             for d in self.__myJumpHistory:
@@ -654,6 +674,7 @@ class spy:
     def jumpUp( self ):
         self.jump( '..', self.__myScreen.getContent().getName(), "^", False )
         return True
+
 
 
     def jumpInput( self ):

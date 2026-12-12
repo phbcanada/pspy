@@ -403,6 +403,8 @@ class directory:
         ok = True
         try:
             os.chdir( self.path )
+            # Commands we run then see the logical path too, as after cd.
+            os.environ["PWD"] = self.path
             self.update()
         except Exception as e:
             self.__myError = str(e)
