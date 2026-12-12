@@ -912,6 +912,19 @@ class spy:
         return True
 
 
+    def pickSection( self ):
+        current = self.getCurrent()
+        content = self.__myScreen.getContent()
+        if current is None or not hasattr(content, 'pickSection'):
+            return True
+        (n, picked) = content.pickSection(current)
+        what = "directory" if current.isdir() else "file"
+        if n != 1:
+            what = "directories" if current.isdir() else "files"
+        self.__myScreen.defermsg("%s %d %s" % ("Picked" if picked else "Unpicked", n, what))
+        return True
+
+
     def pickPattern( self ):
         what = self.getInput("Pick? ", None, False)
         self.__myScreen.reposition()

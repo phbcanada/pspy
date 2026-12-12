@@ -50,6 +50,7 @@ ACTIONS = {
     "pick"          : "pick",
     "patternpick"   : "pickPattern",
     "unpick"        : "pickAll",        # unpick all, or pick all if none picked
+    "picksection"   : "pickSection",    # pick all dirs or all files (unpick if any are)
 
     # File operations
     "copy"          : "copy",
@@ -93,6 +94,7 @@ DEFAULT_KEYS = {
     "R"         : "remove",
     "u"         : "climb",
     "x"         : "unpick",
+    "X"         : "picksection",
     "!"         : "shell",
     "?"         : "history",
     "."         : "repeat",

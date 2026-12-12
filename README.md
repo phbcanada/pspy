@@ -6,8 +6,8 @@ shell commands on them, with `%` standing for the picked files.
 
 - vi-style movement (`h j k l`, `^f`/`^b`), searching (`/`, `n`, `N`) and
   jumping to any directory (`J`)
-- pick files (`p`, or by pattern with `P`), then copy, move, remove, or
-  run a command on them
+- pick files (`p`, by pattern with `P`, or all the files or all the
+  directories with `X`), then copy, move, remove, or run a command on them
 - a `!` prompt for shell commands, with vi-style line editing, history
   (`?` lists it) and Tab filename completion. Output appears under the
   listing when it fits on the screen; pipe long output through a pager

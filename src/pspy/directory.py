@@ -482,6 +482,20 @@ class directory:
         return [ x for x in self if x.picked() ]
 
 
+    def pickSection( self, current ):
+        """Pick every name in current's section: all the directories if
+        it's a directory, else all the files. If any of them are picked
+        already, unpick them instead, as "x" does for the whole listing.
+        Picks in the other section stay as they are. Returns (how many
+        changed, picked or not)."""
+        section = [ x for x in self if x.isdir() == current.isdir() ]
+        pick = not any(x.picked() for x in section)
+        changed = [ x for x in section if x.picked() != pick ]
+        for x in changed:
+            x.pick(pick)
+        return (len(changed), pick)
+
+
 #============================================================
 
 if __name__ == '__main__':

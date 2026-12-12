@@ -26,7 +26,7 @@ symbols = "auto"
 # Built-in actions.
 #   Moving:     left right up down pageup pagedown first last redraw
 #   Files:      display enter climb home jump search next prev
-#   Picking:    pick patternpick unpick
+#   Picking:    pick patternpick unpick picksection
 #   Operations: copy move remove take drop inventory untake
 #   Shell:      shell history repeat
 #   Other:      quit
@@ -68,6 +68,7 @@ symbols = "auto"
 "p"       = "pick"
 "P"       = "patternpick"
 "x"       = "unpick"        # unpick all, or pick all if none picked
+"X"       = "picksection"   # pick all dirs or all files (unpick if any are)
 
 # File operations
 "c"       = "copy"
