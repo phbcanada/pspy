@@ -503,7 +503,11 @@ class spy:
         # a prompt, so the list starts where it was and keeps its edits,
         # and Tab completes as it did there. Otherwise completer does.
         choice = ListEditor( title ).run(self.__myScreen, stringlist, editor, completer)
+        # Put the listing back now: the list covered it, and a command run
+        # from it starts under the listing (see screen.shellRow), which has
+        # to be on screen, not the list.
         self.__myScreen.damaged()
+        self.__myScreen.redraw()
         return choice
 
 
