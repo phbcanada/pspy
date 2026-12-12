@@ -1008,6 +1008,12 @@ class screen:
 
 
     def __getIndex( self ):
+        if self.__myModified:
+            # New or changed content (say, find() straight after going up
+            # to the parent) with the old content's layout: lay it out
+            # first, which comes back here with the right one.
+            self.__fitnew()
+            return
         if hasattr(self.__myContent, 'getCurrentIndex'):
             absindex = self.__myContent.getCurrentIndex()
         else:
@@ -1023,10 +1029,10 @@ class screen:
 
 
     def __setIndex( self, index, page ):
-        if  page < 0:
-            page = 0
-        elif page >= self.pages():
+        if  page >= self.pages():
             page = self.pages() - 1
+        if  page < 0:                   # also when there are no pages
+            page = 0
 
         if self.__myPage != page:
             self.__myPage = page
@@ -1040,7 +1046,9 @@ class screen:
             index = self.__myPageEnd - 1
 
         self.__myIndex = index
-        entry = self.getEntry( self.getAbsoluteIndex(index) )
+        absindex = self.getAbsoluteIndex(index)
+        # Not getEntry(-1) for an empty page: that's the last entry.
+        entry = self.getEntry(absindex) if absindex >= 0 else None
         if entry and hasattr(self.__myContent, 'setCurrent'):
             self.__myContent.setCurrent(entry)
 
