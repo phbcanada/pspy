@@ -4,16 +4,6 @@
 import curses, curses.ascii, os, re, select, signal, socket, sys, termios, time, traceback
 from . import layout, lineedit, mytty, symbols
 
-_dbg = None
-
-def ENABLEDEBUG():
-    global _dbg
-    _dbg = open(".SCREEN.txt", "w")
-
-def DEBUG(string):
-    global _dbg
-    if _dbg: _dbg.write( string )
-
 _ttysave = []
 _window  = None
 _kEscDelayMs = 25
@@ -144,7 +134,6 @@ def _raw():
     # Cygwin hack: delay raw mode to allow cooked output to drain.
     # time.sleep(0.01)
 
-    DEBUG("_raw\n")
     global _mode, _window
 
     # Curses tty handling is fucked. Use the tty module directly...
@@ -159,7 +148,6 @@ def _raw():
 
 
 def _cooked():
-    DEBUG("_cooked\n")
     global _mode, _window
 
     if  _window:
@@ -172,7 +160,6 @@ def _cooked():
 
 def _reset():
     global _mode, _modes
-    DEBUG("_reset[%d]\n" % len(_modes))
     _cooked()
 
 
@@ -252,7 +239,6 @@ def wrapper(func, *args, **kwds):
 
 class screen:
     def __init__( self ):
-        # ENABLEDEBUG()
 
         self.__myContent    = None
         self.__myPage       = -1
@@ -297,7 +283,6 @@ class screen:
 
     def pushraw( self ):
         global _mode, _modes
-        DEBUG("_pushraw[%d]\n" % len(_modes))
         _modes.append(_mode)
         _raw()
 
@@ -308,7 +293,6 @@ class screen:
 
     def pushcooked( self ):
         global _mode, _modes
-        DEBUG("_pushcooked[%d]\n" % len(_modes))
 
         # Avoid side effect:
         # if _mode == _raw:
@@ -320,7 +304,6 @@ class screen:
 
     def pop( self ):
         global _mode, _modes
-        DEBUG("_pop[%d]\n" % len(_modes))
         if len(_modes) > 0:
             mode = _modes.pop()
             if callable(mode):
@@ -360,8 +343,7 @@ class screen:
     def traceback( self ):
         (etype, evalue, tb) = sys.exc_info()[:3]
         print( "\nException: ", etype, evalue )
-        DEBUG( f'\nException: {etype}, {evalue}' )
-        traceback.print_tb(tb, file=_dbg)
+        traceback.print_tb(tb, file=sys.stderr)
 
 
     def ouch( self ):
@@ -423,31 +405,32 @@ class screen:
         global _window
         (h, w) = _window.getmaxyx()
         msg = 'error: ' + msg
-        DEBUG(f'error: {msg}')
+        # Write directly rather than through boldyx: boldyx reports its own
+        # failures here, so going through it would recurse when the bottom
+        # line cannot be written.
         try:
-            self.boldyx(h-1, w - len(msg) - 1, msg)
-        except Exception as e:
+            _window.standout()
+            _window.addstr(h-1, max(0, w - len(msg) - 1), msg)
+        except Exception:
             pass
+        finally:
+            _window.standend()
 
 
     def put( self, text ):
         global _window
         try:
-            # DEBUG(f'put: {text}')
             _window.addstr(str(text))
         except Exception as e:
-            DEBUG(f'put fail: {str(e)}')
             self.error('put')
 
 
     def putyx( self, y, x, text ):
         global _window
         try:
-            # DEBUG(f'putyx: {y}, {x}, {text}')
             _window.addstr(y, x, str(text))
         except Exception as e:
-            DEBUG(f'putyx fail: {str(e)}')
-            self.error('putxy')
+            self.error('putyx')
 
 
     # spawnArgv has the option of bypassing the shell and trying to execute the
@@ -693,10 +676,8 @@ class screen:
         global _window
         _window.standout()
         try:
-            # DEBUG(f'boldyx: {y}, {x}, {text}')
             _window.addstr(y, x, str(text))
         except Exception as e:
-            DEBUG(f'boldyx fail: {str(e)}')
             self.error('highlight')
         _window.standend()
 
@@ -868,7 +849,6 @@ class screen:
 
 
     def setContent( self, contents ):
-        DEBUG(f'setContent: {contents}')
         self.__myContent = contents
         self.__myModified = True
 
@@ -1241,7 +1221,6 @@ class screen:
         if window:
             _window = window
             (h, w) = _window.getmaxyx()
-            DEBUG(f'setWindow: {h}, {w}')
             # WHY DID I DO THIS?
             # This was to give myself all the attributes of the curses window object.
             # This doesn't seem to work any longer: self.__copyAttrs( window )

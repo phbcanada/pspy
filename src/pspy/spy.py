@@ -10,16 +10,6 @@ from .lineedit import LineEditor, complete_path, complete_shell_word, expand_his
 from .danger import is_destructive
 from . import config as pspyconfig, paths, symbols
 
-_dbg = None
-
-def ENABLEDEBUG():
-    global _dbg
-    _dbg = open(".SPY.txt", "w")
-
-def DEBUG(string):
-    global _dbg
-    if _dbg is not None: _dbg.write( string )
-
 _maxHistoryLength = 100
 # How many recently visited directories keep their picks and cursor.
 _maxVisitedDirs = 100
@@ -80,7 +70,6 @@ def _defaultEditor():
 
 class spy:
     def __init__( self, config=None ):
-        # ENABLEDEBUG()
 
         self.__myScreen = None
         self.__myUser = "Unknown"
@@ -313,7 +302,6 @@ class spy:
 
 
     def displayText( self, args ):
-        DEBUG(f'displayText: {str(args)}')
         if not self.PAGER:
             return self.unknown( args )
 
@@ -466,20 +454,17 @@ class spy:
         if isinstance( target, str ):
             dirObject = self.getDirectory(target)
             dirObject.setClient( self )
-            DEBUG( "1 setDirectory(%s) client=%s type=%s\n" % (dirObject, dirObject.getClient(), type(dirObject)) )
             return self.setDirectory( dirObject, lookfor )
 
         if isinstance( target, directory ):
 
             if target.valid():
                 if target.enterDirectory():
-                    DEBUG( "Calling setContent(%s : %s)\n" % (target, target.name()) )
                     self.__myScreen.setContent(target)
                     if lookfor:
                         self.__myScreen.find(lookfor)
                     return True
 
-            DEBUG( "target not valid(%s : %s) %s\n" % (target, target.name(), target.getError()) )
             error = target.getError()
 
         if hasattr(target, "name"):
@@ -492,7 +477,6 @@ class spy:
 
 
     def jumpHistoryPush( self, dir ):
-        # DEBUG( "jumpHistoryPush(%s) client=%s\n" % (dir, dir.getClient()) )
         assert( isinstance( dir, directory ) )
         dir.setClient(None)
         self.addToHistory( self.__myJumpHistory, dir )
@@ -628,7 +612,6 @@ class spy:
     # Misc action methods:
 
     def quit( self ):
-        # DEBUG( "quit...\n" )
         dir = self.__myScreen.getContent()
         dir.setClient(None)
         self.jumpHistoryPush(dir)
@@ -643,13 +626,11 @@ class spy:
 
     def saveState( self ):
         printnow( 'Save Jumps...' )
-        DEBUG("saveState jumps\n")
         jumps = [ str(d) for d in self.__myJumpHistory ]
         self.__saveHistory( jumps, "jump" )
         printnow( '\n' )
 
         printnow( 'Save Commands...' )
-        DEBUG("saveState commands\n")
         self.__saveHistory( self.__myCommandHistory, "cmd" )
         printnow( '\n' )
         time.sleep(1)
@@ -1315,7 +1296,6 @@ class spy:
 
     # This virtual method is called when the app first starts...
     def onStart( self ):
-        DEBUG( "onStart...\n" )
         if not self.__myStarted:
             self.setDirectory(".")
             self.__myStarted = True
