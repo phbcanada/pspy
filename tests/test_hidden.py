@@ -62,3 +62,60 @@ def test_picks_survive_the_toggle( tmp_path ):
 def test_bound_to_A():
     assert config.DEFAULT_KEYS["A"] == "hidden"
     assert config.ACTIONS["hidden"] == "toggleHidden"
+
+
+class _FakeScreen:
+    def __init__( self ):
+        self.msgs = []
+
+    def defermsg( self, msg ):
+        self.msgs.append(msg)
+
+
+def _spy( tmp_path, monkeypatch ):
+    from pspy import spy as spymod
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(spymod.time, "sleep", lambda s: None)
+    s = spymod.spy()
+    screen = _FakeScreen()
+    s._spy__myScreen = screen
+    s.checkContent = lambda: None
+    return (s, screen)
+
+
+def test_setting_is_remembered_between_runs( tmp_path, monkeypatch ):
+    (s, screen) = _spy(tmp_path, monkeypatch)
+    assert directory.showHidden is True
+    s.toggleHidden()
+    assert screen.msgs == ["Hiding dot files"]
+
+    directory.showHidden = True         # as in a fresh run
+    _spy(tmp_path, monkeypatch)
+    assert directory.showHidden is False
+
+    (s, screen) = _spy(tmp_path, monkeypatch)
+    s.toggleHidden()
+    assert screen.msgs == ["Showing dot files"]
+    directory.showHidden = False
+    _spy(tmp_path, monkeypatch)
+    assert directory.showHidden is True
+
+
+def test_bad_settings_file_means_defaults( tmp_path, monkeypatch ):
+    state = tmp_path / "state" / "pspy"
+    state.mkdir(parents=True)
+    (state / "settings").write_text("not json")
+    _spy(tmp_path, monkeypatch)
+    assert directory.showHidden is True
+    (state / "settings").write_text('{"showHidden": "no"}')
+    _spy(tmp_path, monkeypatch)
+    assert directory.showHidden is True
+
+
+def test_save_failure_is_reported( tmp_path, monkeypatch ):
+    (s, screen) = _spy(tmp_path, monkeypatch)
+    state = tmp_path / "state" / "pspy"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "settings_temp").mkdir()   # can't be opened as a file
+    s.toggleHidden()
+    assert screen.msgs[0].startswith("Hiding dot files (couldn't save the setting: ")

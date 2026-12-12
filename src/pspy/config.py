@@ -43,6 +43,7 @@ ACTIONS = {
     "search"        : "findInput",
     "next"          : "findRepeat",
     "hidden"        : "toggleHidden",   # hide or show names starting with "."
+    "layout"        : "toggleLayout",   # rows with directories above files, or columns
     "prev"          : "findReverse",
 
     # Picking
@@ -80,6 +81,7 @@ DEFAULT_KEYS = {
     "h"         : "left",
     "H"         : "home",
     "A"         : "hidden",
+    "C"         : "layout",
     "j"         : "down",
     "J"         : "jump",
     "k"         : "up",

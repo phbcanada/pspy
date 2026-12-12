@@ -9,9 +9,13 @@ shell commands on them, with `%` standing for the picked files.
 - pick files (`p`, or by pattern with `P`), then copy, move, remove, or
   run a command on them
 - a `!` prompt for shell commands, with vi-style line editing, history
-  (`?` lists it) and Tab filename completion
+  (`?` lists it) and Tab filename completion. Output appears under the
+  listing when it fits on the screen; pipe long output through a pager
+  (`| less`), as the screen has no scrollback
 - "take" and "drop" to carry files from one directory to another
-- `A` hides or shows dot files (names starting with `.`)
+- `A` hides or shows dot files (names starting with `.`), and `C`
+  switches between columns and rows with directories above the files;
+  pspy remembers both
 - every key can be rebound in a TOML config file, including keys that
   run your own shell commands
 
@@ -59,7 +63,8 @@ That creates `~/.config/pspy/config.toml` (or `$XDG_CONFIG_HOME/pspy/`),
 and never overwrites an existing one. If pspy finds a problem in the file,
 it lists the problem before starting and uses the default for that key.
 
-pspy keeps its command and jump history, taken files and trash in
+pspy keeps its command and jump history, settings (whether dot files are
+hidden, and the layout), taken files and trash in
 `~/.local/state/pspy` (or `$XDG_STATE_HOME/pspy`).
 
 ## Working on pspy

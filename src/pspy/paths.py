@@ -4,7 +4,8 @@
 """Where pspy keeps its files, following the XDG Base Directory spec:
 
     config.toml                 $XDG_CONFIG_HOME/pspy   (~/.config/pspy)
-    history, taken/, trash/     $XDG_STATE_HOME/pspy    (~/.local/state/pspy)
+    history, settings,          $XDG_STATE_HOME/pspy    (~/.local/state/pspy)
+    taken/, trash/
 
 Paths are worked out on each call, so changes to $HOME (as in the tests)
 take effect.

@@ -91,9 +91,13 @@ class spy:
         # last, so coming back to one finds its picks where they were.
         self.__myVisited = OrderedDict()
         self.__mySearchString = None
+        self.__myRowLayout = False      # "C": the row layout (layout.py)
 
         printnow( 'Maps...' )
         self.__initMaps( config )
+
+        # Before any directory is listed, so the first listing obeys it.
+        self.__loadSettings()
 
         printnow( 'Load Jumps...' )
         jumps = self.__loadHistory( "jump" )
@@ -150,6 +154,7 @@ class spy:
 
     def setScreen( self, window ):
         self.__myScreen = window
+        window.rowLayout = self.__myRowLayout
         self.__readEnvironment()
 
 
@@ -202,6 +207,39 @@ class spy:
 
         except IOError:
             print( "Can't save history file: %s" % target )
+
+
+    # View settings kept between runs, in the state directory's
+    # "settings" file (JSON). Missing or unreadable means the defaults.
+    __kSettingsFile = "settings"
+
+    def __loadSettings( self ):
+        try:
+            with open(os.path.join(_pspyDir(), self.__kSettingsFile)) as f:
+                settings = json.load(f)
+        except (OSError, ValueError):
+            return
+        if not isinstance(settings, dict):
+            return
+        if isinstance(settings.get("showHidden"), bool):
+            directory.showHidden = settings["showHidden"]
+        if isinstance(settings.get("rowLayout"), bool):
+            self.__myRowLayout = settings["rowLayout"]
+
+
+    def __saveSettings( self ):
+        """Write the settings now, so they're kept even if pspy is killed.
+        Returns an error string, or None."""
+        self.__makePspyDir()
+        target = os.path.join(_pspyDir(), self.__kSettingsFile)
+        try:
+            with open(target + "_temp", "w") as f:
+                json.dump({ "showHidden": directory.showHidden,
+                            "rowLayout": self.__myRowLayout }, f, indent=2)
+            os.replace(target + "_temp", target)
+        except OSError as e:
+            return e.strerror or str(e)
+        return None
 
 
     def __loadHistory( self, name ):
@@ -633,7 +671,7 @@ class spy:
     def shellInput( self ):
         history = self.__myCommandHistory
         what = self.getInput("!", None, False, history, "Commands:",
-                completer=complete_shell_word)
+                completer=complete_shell_word, row=self.__myScreen.shellRow())
         if not what or not what.strip():
             return True
 
@@ -653,7 +691,11 @@ class spy:
         # if echo:
         #   self.__myScreen.putmsg('!%s' % fullcmd)
 
-        if echo:
+        # Under the listing when it all fits (see screen.shellRow),
+        # otherwise at the bottom as before.
+        if self.__myScreen.toShellLine('!' if echo else ''):
+            pass
+        elif echo:
             self.__myScreen.putmsg('!')
         else:
             self.__myScreen.tobottomline()
@@ -686,8 +728,26 @@ class spy:
     def toggleHidden( self ):
         directory.showHidden = not directory.showHidden
         self.checkContent()
-        self.__myScreen.defermsg("%s dot files"
-                % ("Showing" if directory.showHidden else "Hiding"))
+        msg = "%s dot files" % ("Showing" if directory.showHidden else "Hiding")
+        return self.__savedSetting(msg)
+
+
+    def toggleLayout( self ):
+        self.__myRowLayout = not self.__myRowLayout
+        self.__myScreen.rowLayout = self.__myRowLayout
+        self.__myScreen.update()        # refit to the new layout
+        if self.__myRowLayout:
+            msg = "Rows, directories above files"
+        else:
+            msg = "Columns"
+        return self.__savedSetting(msg)
+
+
+    def __savedSetting( self, msg ):
+        error = self.__saveSettings()
+        if error:
+            msg += " (couldn't save the setting: %s)" % error
+        self.__myScreen.defermsg(msg)
         return True
 
 
@@ -1158,7 +1218,7 @@ class spy:
     #====================================================================
 
     def getInput( self, prompt, defaultInput, bold=True, history=None, listTitle=None,
-                  completer=None ):
+                  completer=None, row=None ):
         # Read a line on the command line with the line editor (see
         # lineedit.py). With a history list (oldest first), Up/Down and
         # vi k/j recall entries, and "?" opens the history list.
@@ -1179,13 +1239,15 @@ class spy:
         if history:
             onList = lambda ed: self.historyChoose(history, listTitle, ed)
 
-        input = screen.editLine( drawPrompt, editor, onList )
+        input = screen.editLine( drawPrompt, editor, onList, row )
 
         if input == "?" and history:
             input = self.historyChoose( history, listTitle, completer=completer )
 
         if input is None:
             screen.cmdline()
+            if row is not None:
+                screen.damaged()    # erase the prompt left at row
             return None
 
         if not input:

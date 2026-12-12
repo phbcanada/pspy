@@ -62,6 +62,7 @@ symbols = "auto"
 "n"       = "next"
 "N"       = "prev"
 "A"       = "hidden"        # hide or show names starting with "."
+"C"       = "layout"        # rows, directories above files; or columns
 
 # Picking
 "p"       = "pick"

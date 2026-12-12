@@ -113,6 +113,9 @@ class direntry:
     def picked( self ):
         return self.__myPick
 
+    def isdir( self ):
+        return self.__myIsDir
+
     def flag( self ):
         return symbols.S.dir if self.__myIsDir else ' '
 

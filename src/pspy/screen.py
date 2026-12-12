@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Paul Breslin
 # SPDX-License-Identifier: MIT
 
-import curses, curses.ascii, os, shutil, signal, socket, sys, termios, time, traceback
-from . import lineedit, mytty, symbols
+import curses, curses.ascii, os, re, select, signal, socket, sys, termios, time, traceback
+from . import layout, lineedit, mytty, symbols
 
 _dbg = None
 
@@ -104,6 +104,40 @@ def _cap( name ):
         return curses.tigetstr(name) or b''
     except curses.error:
         return b''
+
+
+def _cursorPosition( timeout=0.3 ):
+    """Ask the terminal where its cursor is (the DSR query). Returns a
+    0-based (row, column), or None if it doesn't answer in time. Keys
+    typed before the answer are handed back to curses."""
+    fd = sys.stdin.fileno()
+    sys.stdout.flush()
+    os.write(sys.stdout.fileno(), b'\x1b[6n')
+    buf = b''
+    deadline = time.monotonic() + timeout
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        try:
+            (r, _, _) = select.select([fd], [], [], left)
+        except InterruptedError:
+            continue
+        if not r:
+            break
+        chunk = os.read(fd, 64)
+        if not chunk:
+            break
+        buf += chunk
+        if re.search(rb'\x1b\[\d+;\d+R', buf):
+            break
+    m = re.search(rb'\x1b\[(\d+);(\d+)R', buf)
+    typed = (buf[:m.start()] + buf[m.end():]) if m else buf
+    for ch in reversed(typed):
+        curses.ungetch(ch)
+    if not m:
+        return None
+    return (int(m.group(1)) - 1, int(m.group(2)) - 1)
 
 
 def _raw():
@@ -230,13 +264,26 @@ class screen:
         self.__myColWidth   = 1
         self.__myNColumns   = 1
         self.__myPageEnd    = 0
+        # The row layout (see layout.py) when rowLayout is set; None for
+        # the column layout. The goal keeps the column j/k aim for, so
+        # going down and back up returns to the same entry.
+        self.rowLayout      = False
+        self.__myRows       = None
+        self.__myGoal       = (None, None)     # (index, x)
+        # When the whole listing fits on one page, the row of the separator
+        # drawn under it, and shell commands start on the line below; None
+        # when it doesn't fit. Stale: a pause left output on the screen,
+        # which isn't redrawn until the next key.
+        self.__myListEnd    = None
+        self.__myStale      = False
+        self.__myPauseRow   = None     # where a pause prompt is, when stale
+        self.__myCursesAt   = None     # where curses left the cursor for a command
         self.__myRunning    = True
         self.__myCursor     = (2, 0)
         self.__myMessage    = None
         self.__myLost       = False
         self.__myReadErrors = 0
         self.__myLastError  = 0.0
-        self.__myPausePrompt = False   # pause prompt showing on the normal screen
 
         # Don't install a SIGWINCH handler here: it would replace the one
         # ncurses installs in initscr(), and then ncurses never learns the
@@ -336,19 +383,10 @@ class screen:
 #           sys.stdout.flush()
 #       else:
 
-        if curses.isendwin():
-            # Still on the normal screen after a command: prompt there, so
-            # the output stays put and scrolls while we wait for the key.
-            out = sys.stdout.buffer
-            out.write(_cap('smso') + b'[Hit any key to continue]' + _cap('rmso'))
-            out.flush()
-            self.__myPausePrompt = True
-            self.damaged()
-            self.delayRefresh()
-            return
-
         # assume we don't know where we are:
         self.nowhere()
+        self.__myStale = True
+        self.__myPauseRow = _window.getmaxyx()[0] - 1
         self.putmsg2("[Hit any key to continue]", True)
         _window.refresh()
 
@@ -412,20 +450,6 @@ class screen:
             self.error('putxy')
 
 
-    def leaveScreen( self ):
-        """Leave curses for the terminal's normal screen, so command output
-        lands in its scrollback. On the alternate screen curses uses there
-        is no scrollback, and terminals turn the scroll wheel into arrow
-        keys, which would move the cursor instead of scrolling the output.
-        The next refresh() returns to the alternate screen."""
-        global _window
-        if _window is None or curses.isendwin():
-            return
-        _window.refresh()       # nothing pending, so getch() won't refresh
-        curses.def_prog_mode()  # the refresh that comes back restores this
-        curses.endwin()
-
-
     # spawnArgv has the option of bypassing the shell and trying to execute the
     # specified target directly:
     def spawnArgv( self, argv ):
@@ -435,9 +459,7 @@ class screen:
     # spawnCommand must run a shell in order to pick up aliases and such
     def spawnCommand( self, cmd, dopause=True, doecho=False, env=None ):
         status = 0
-        self.leaveScreen()
         self.pushcooked()
-        self.__separator()
 
         if doecho:
             sys.stdout.write(cmd)
@@ -452,27 +474,92 @@ class screen:
 
         self.pop()
         if dopause:
-            self.pause()
+            self.__pauseAfterOutput()
         return status
 
-    
-    def __separator( self ):
-        """On the normal screen, draw a dim line across the terminal before
-        a command's output, so it's easy to find where the newest output
-        starts when scrolling back."""
-        if not curses.isendwin():
-            return
-        width = shutil.get_terminal_size().columns
-        # One column short, so terminals that wrap at the last column don't
-        # leave an extra blank line.
-        rule = (symbols.S.rule * (width - 1)).encode(
-                    sys.stdout.encoding or 'utf-8', errors='replace')
+
+    def shellRow( self ):
+        """The line a shell command starts on: just below the listing's
+        bottom separator, or the command line when the listing doesn't
+        fit. None while a pause has left output on the screen: then the
+        command goes at the bottom, below that output."""
+        global _window
+        if self.__myStale:
+            return self.__myPauseRow
+        if self.__myListEnd is not None:
+            return self.__myListEnd + 1
+        (h, w) = _window.getmaxyx()
+        return h - 2
+
+
+    def toShellLine( self, prefix="" ):
+        """Clear from shellRow() down, write prefix there and leave the
+        terminal's cursor after it, for the command's output to follow.
+        Returns False, doing nothing, if there's no such line."""
+        global _window
+        row = self.shellRow()
+        if row is None:
+            return False
+        self.__clearFrom(row)
+        if prefix:
+            self.put(prefix)
+        # Have curses put the terminal's cursor after the prefix (nowhere()
+        # may have set leaveok), since the command writes wherever it is,
+        # and remember where that is for after the command.
+        _window.leaveok(False)
+        _window.refresh()
+        self.__myCursesAt = (row, len(prefix))
+        return True
+
+
+    def __pauseAfterOutput( self ):
+        """The pause after a shell command: the prompt goes on the line
+        after the output, not on the bottom line, which may be far below
+        a short output that started under the listing. Commands started
+        from the pause go there too (see shellRow)."""
+        global _window
+        (h, w) = _window.getmaxyx()
+        self.nowhere()
+        self.__myStale = True
         out = sys.stdout.buffer
-        sys.stdout.flush()
-        out.write(b'\r' + _cap('dim') + rule + _cap('sgr0') + b'\r\n')
+        cup = _cap('cup')
+        where = _cursorPosition()
+        if where is None:
+            row = h - 1
+        else:
+            (row, col) = where
+            if col > 0:     # the output didn't end with a newline
+                if row < h - 1:
+                    row += 1
+                elif cup:
+                    # Scroll up a line, so the prompt can go under it.
+                    out.write(curses.tparm(cup, h - 1, 0) + b'\n')
+        # The command moved the cursor behind curses' back. Put it back
+        # where curses thinks it is, so its next moves are right.
+        if self.__myCursesAt is not None and cup:
+            out.write(curses.tparm(cup, *self.__myCursesAt))
+        self.__myCursesAt = None
         out.flush()
+        self.__myPauseRow = row
+        self.__clearFrom(row)
+        self.bold("[Hit any key to continue]")
+        _window.refresh()
+        self.damaged()
+        self.delayRefresh()
 
 
+    def __clearFrom( self, row ):
+        """Clear the screen from row down, and leave curses there. The
+        lines are repainted for real: a command's output may have changed
+        them behind curses' back."""
+        global _window
+        (h, w) = _window.getmaxyx()
+        row = max(0, min(row, h - 1))
+        _window.move(row, 0)
+        _window.clrtobot()
+        _window.redrawln(row, h - row)
+
+    
     def expand( self, string ):
         if string:
             string = os.path.expanduser(string) 
@@ -480,17 +567,21 @@ class screen:
         return string
 
 
-    def editLine( self, drawPrompt, editor, onList=None ):
+    def editLine( self, drawPrompt, editor, onList=None, row=None ):
         """Edit a line on the command line with a lineedit.LineEditor.
         drawPrompt() draws the prompt and leaves the cursor after it; it is
         called again after a redraw or resize. onList(editor), if given,
         handles "?" (the history list) and returns the chosen text or None.
-        Returns the accepted text, or None if cancelled."""
+        Returns the accepted text, or None if cancelled. row, if given,
+        is where the line goes instead of the command line."""
         global _window
         offset = 0
 
         def start():
-            self.cmdline()
+            if row is None:
+                self.cmdline()
+            else:
+                self.__clearFrom(row)
             drawPrompt()
             return _window.getyx()
 
@@ -556,7 +647,6 @@ class screen:
                 self.__readFailed()     # e.g. interrupted; try again
                 continue
             self.__myReadErrors = 0
-            self.__erasePausePrompt()
             return key
 
 
@@ -572,20 +662,7 @@ class screen:
             self.__readFailed()
             return None
         self.__myReadErrors = 0
-        self.__erasePausePrompt()
         return ch
-
-
-    def __erasePausePrompt( self ):
-        """Once its key is read, erase a pause prompt left on the normal
-        screen, so it doesn't stay in the scrollback and later output
-        (such as the messages on quitting) starts on a clean line."""
-        if self.__myPausePrompt:
-            self.__myPausePrompt = False
-            if curses.isendwin():
-                out = sys.stdout.buffer
-                out.write(b'\r' + _cap('el'))
-                out.flush()
 
 
     def rows( self ):
@@ -720,6 +797,10 @@ class screen:
     
 
     def __fitpage( self ):
+        if self.__myRows is not None:
+            pages = self.__myRows.pages
+            self.__myPageEnd = pages[self.page()].count() if 0 <= self.page() < len(pages) else 0
+            return
         if self.page() < (self.pages() - 1):
             self.__myPageEnd = self.nperpage
         else:
@@ -757,6 +838,18 @@ class screen:
         if  self.__myNColumns == 0:
             self.__myNColumns = 1
         self.__myNPages = int(n / self.nperpage) + int((n % self.nperpage) > 0)
+
+        self.__myRows = None
+        if self.rowLayout:
+            entries = list(self.__myContent)
+            widths = [ len(str(e)) for e in entries ]
+            ndirs = 0
+            for e in entries:
+                if not (hasattr(e, 'isdir') and e.isdir()):
+                    break
+                ndirs += 1
+            self.__myRows = layout.RowLayout(widths, ndirs, w, self.rows())
+            self.__myNPages = self.__myRows.npages()
 
         self.__myModified = False
 
@@ -807,7 +900,38 @@ class screen:
         return True
         
 
+    def __rowMove( self, how ):
+        """Move in the row layout: how(layout, index) gives the new index."""
+        current = self.getCurrentIndex()
+        self.__setAbsolute( how(self.__myRows, current) )
+
+
+    def __rowVertical( self, up ):
+        current = self.getCurrentIndex()
+        (gi, gx) = self.__myGoal
+        if gi != current:
+            gx = None
+        if up:
+            new = self.__myRows.up(current, gx)
+        else:
+            new = self.__myRows.down(current, gx)
+        if gx is None and current in range(self.max()):
+            gx = self.__myRows.x_of(current)
+        self.__setAbsolute(new)
+        self.__myGoal = (new, gx)
+
+
+    def __setAbsolute( self, absindex ):
+        if self.__myRows is None or absindex < 0:
+            return
+        page = self.__myRows.page_of(absindex)
+        self.__setIndex(absindex - self.__myRows.pages[page].first(), page)
+
+
     def moveUp( self ):
+        if self.__myRows is not None:
+            self.__rowVertical(True)
+            return True
         i = self.__myIndex
 
         if (i % self.rows()) == 0:
@@ -818,6 +942,9 @@ class screen:
 
 
     def moveDown( self ):
+        if self.__myRows is not None:
+            self.__rowVertical(False)
+            return True
         i = self.__myIndex
         i += 1
         if (i == self.__myPageEnd) or ((i % self.rows()) == 0):
@@ -829,6 +956,9 @@ class screen:
 
 
     def moveLeft( self ):
+        if self.__myRows is not None:
+            self.__rowMove(lambda rows, i: rows.left(i))
+            return True
         i = self.__myIndex
         i -= self.rows()
         if  i < 0:
@@ -840,6 +970,9 @@ class screen:
 
 
     def moveRight( self ):
+        if self.__myRows is not None:
+            self.__rowMove(lambda rows, i: rows.right(i))
+            return True
         i = self.__myIndex
         i += self.rows()
         if i >= self.__myPageEnd:
@@ -859,6 +992,10 @@ class screen:
 
 
     def getAbsoluteIndex( self, pageoffset ):
+        if self.__myRows is not None:
+            pages = self.__myRows.pages
+            start = pages[self.page()].first() if 0 <= self.page() < len(pages) else 0
+            return start + pageoffset
         return self.page() * self.rows() * self.cols() + pageoffset
 
 
@@ -876,7 +1013,9 @@ class screen:
         else:
             absindex = 0
 
-        if absindex >= 0:
+        if absindex >= 0 and self.__myRows is not None:
+            self.__setAbsolute(absindex)
+        elif absindex >= 0:
             index = absindex % self.nperpage
             page  = int(absindex / self.nperpage)
             # self.putdbg( "__setIndex(%d, %d)" % (index, page) )
@@ -975,38 +1114,30 @@ class screen:
             n = 0
 
         curyx = (2, 1)
-        for col in range(ncol):
-            x = col*colw
-            for row in range(nrow):
-                if i < 0  or  i >= n:
+        if self.__myRows is not None:
+            curyx = self.__drawRows(n) or curyx
+        else:
+            for col in range(ncol):
+                x = col*colw
+                for row in range(nrow):
+                    if i < 0  or  i >= n:
+                        break
+
+                    y = row+2
+
+                    entry = self.__myContent[i]
+                    if hasattr(entry, 'current'):
+                        iscurrent = entry.current()
+                    else:
+                        iscurrent = ((i % self.__myPageEnd) == self.__myIndex)
+                    curyx = self.__drawEntry(entry, iscurrent, y, x, colw) or curyx
+                    i += 1
+
+                if i >= n:
                     break
 
-                y = row+2
-
-                entry = self.__myContent[i]
-                if hasattr(entry, 'current'):
-                    iscurrent = entry.current()
-                else:
-                    iscurrent = ((i % self.__myPageEnd) == self.__myIndex)
-
-                if iscurrent:
-                    if hasattr(entry, 'prefix') and hasattr(entry, 'text'):
-                        prefix = entry.prefix()
-                        lp = len(prefix)
-                        self.putyx(y, x, prefix)
-                        self.bold(symbols.clip(entry.text, colw - lp))
-                        curyx = (y, x+lp-1)
-                    else:
-                        s = symbols.clip(str(entry), colw)
-                        self.highlight(y, x, s)
-                        curyx = (y, x)
-                else:
-                    s = symbols.clip(str(entry), colw)
-                    self.putyx(y, x, s)
-                i += 1
-
-            if i >= n:
-                break
+        self.__drawBottomSeparator(n, nrow)
+        self.__myStale = False
 
         if self.__myMessage is not None:
             self.putmsg(self.__myMessage)
@@ -1014,6 +1145,74 @@ class screen:
 
         self.__myCursor = curyx
         self.reposition()
+
+
+    def __drawEntry( self, entry, iscurrent, y, x, colw ):
+        """Draw one name; returns where the cursor goes if it's current."""
+        if iscurrent:
+            if hasattr(entry, 'prefix') and hasattr(entry, 'text'):
+                prefix = entry.prefix()
+                lp = len(prefix)
+                self.putyx(y, x, prefix)
+                self.bold(symbols.clip(entry.text, colw - lp))
+                return (y, x+lp-1)
+            s = symbols.clip(str(entry), colw)
+            self.highlight(y, x, s)
+            return (y, x)
+        self.putyx(y, x, symbols.clip(str(entry), colw))
+        return None
+
+
+    def __drawBottomSeparator( self, n, nrow ):
+        """When everything fits on one page, draw a separator under the
+        listing (if there's room above the message line) and note its row
+        for shell commands."""
+        global _window
+        (h, w) = _window.getmaxyx()
+        self.__myListEnd = None
+        if n == 0 or self.pages() != 1:
+            return
+        if self.__myRows is not None:
+            used = len(self.__myRows.pages[0].lines)
+        else:
+            used = min(n, nrow)
+        y = 2 + used
+        if y >= h - 2:
+            return
+        try:
+            _window.addstr(y, 0, symbols.S.rule * (w - 1), curses.A_DIM)
+        except curses.error:
+            return
+        self.__myListEnd = y
+
+
+    def __drawRows( self, n ):
+        """Draw this page of the row layout; returns the cursor position."""
+        global _window
+        (h, w) = _window.getmaxyx()
+        pages = self.__myRows.pages
+        if not (0 <= self.__myPage < len(pages)):
+            return None
+        current = self.getCurrentIndex()
+        curyx = None
+        for (k, line) in enumerate(pages[self.__myPage].lines):
+            y = k + 2
+            if line is layout.BORDER:
+                try:
+                    _window.addstr(y, 0, symbols.S.rule * (w - 1), curses.A_DIM)
+                except curses.error:
+                    pass
+                continue
+            for i in line.indexes():
+                if i >= n:
+                    break
+                entry = self.__myContent[i]
+                if hasattr(entry, 'current'):
+                    iscurrent = entry.current()
+                else:
+                    iscurrent = (i == current)
+                curyx = self.__drawEntry(entry, iscurrent, y, line.x(i), line.colw) or curyx
+        return curyx
 
 
     def reposition( self ):
