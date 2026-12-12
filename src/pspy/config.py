@@ -38,6 +38,7 @@ ACTIONS = {
     "display"       : "display",        # show file, or enter directory
     "enter"         : "edit",           # edit file, or enter directory
     "climb"         : "jumpUp",         # parent directory
+    "climbreal"     : "jumpUpReal",     # parent of the real directory, past symlinks
     "home"          : "goHome",
     "jump"          : "jumpInput",
     "search"        : "findInput",
@@ -93,6 +94,7 @@ DEFAULT_KEYS = {
     "Q"         : "quit",
     "R"         : "remove",
     "u"         : "climb",
+    "U"         : "climbreal",
     "x"         : "unpick",
     "X"         : "picksection",
     "!"         : "shell",

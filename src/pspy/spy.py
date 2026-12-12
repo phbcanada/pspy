@@ -676,6 +676,13 @@ class spy:
         return True
 
 
+    def jumpUpReal( self ):
+        # Like jumpUp, but from where the directory really is: up out of
+        # a symlinked directory lands beside its target, not its link.
+        real = os.path.realpath( self.__myScreen.getContent().path )
+        self.jump( os.path.dirname(real), os.path.basename(real), "^", False )
+        return True
+
 
     def jumpInput( self ):
         defaultInput = self.historyJumpDefault()

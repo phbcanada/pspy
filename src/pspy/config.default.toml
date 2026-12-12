@@ -25,7 +25,7 @@ symbols = "auto"
 
 # Built-in actions.
 #   Moving:     left right up down pageup pagedown first last redraw
-#   Files:      display enter climb home jump search next prev
+#   Files:      display enter climb climbreal home jump search next prev
 #   Picking:    pick patternpick unpick picksection
 #   Operations: copy move remove take drop inventory untake
 #   Shell:      shell history repeat
@@ -56,6 +56,7 @@ symbols = "auto"
 "^m"      = "enter"         # Return: edit file, or enter directory
 "^j"      = "enter"
 "u"       = "climb"         # parent directory
+"U"       = "climbreal"     # parent of the real directory, past symlinks
 "H"       = "home"
 "J"       = "jump"
 "/"       = "search"
