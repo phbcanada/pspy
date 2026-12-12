@@ -1,15 +1,20 @@
 # Copyright (c) 2026 Paul Breslin
 # SPDX-License-Identifier: MIT
 
-"""The row layout ("C" toggles it): names fill each row left to right,
-directories in a section of their own above the files, with a border
-line between. Each section has its own column width, so one long file
-name doesn't spread the directories out, or the other way round.
+"""The sectioned layout ("C" toggles it): directories in a section of
+their own above the files, with a border line between. Within each
+section names fill down the columns, then across, as in the column
+layout. Each section has its own column width, so one long file name
+doesn't spread the directories out, or the other way round.
 
 This module only does the arithmetic, so it can be tested without
 curses: which entry goes on which page, line and column, and where the
 cursor goes for each movement key. Indexes are positions in the
 content, directories first (as directory.__getitem__ gives them).
+
+A section longer than a page is cut into blocks, one per page, each
+filled down its own columns, so every page shows whole columns. The
+entries on a page are always a run of consecutive indexes.
 """
 
 from dataclasses import dataclass, field
@@ -19,16 +24,50 @@ GAP = 3     # columns between names, as in the column layout
 
 
 @dataclass
+class Block:
+    """A run of entries filled down nrows lines, then across."""
+    first: int          # index of the block's first entry
+    count: int          # entries in the block
+    nrows: int          # lines it takes
+    colw: int           # column width for its section
+
+    def ncols( self ):
+        return -(-self.count // self.nrows)
+
+    def rowcol( self, index ):
+        k = index - self.first
+        return (k % self.nrows, k // self.nrows)
+
+    def at( self, row, col ):
+        """The index at row, col, or None if that spot is empty."""
+        if not (0 <= row < self.nrows and col >= 0):
+            return None
+        k = col * self.nrows + row
+        return self.first + k if k < self.count else None
+
+    def column( self, col ):
+        """The indexes in column col, top to bottom."""
+        return [ i for i in (self.at(r, col) for r in range(self.nrows))
+                 if i is not None ]
+
+
+@dataclass(eq=False)
 class Row:
-    first: int          # index of the row's first entry
-    count: int          # entries in the row
-    colw: int           # column width for this row's section
+    """One line of a block, for drawing."""
+    block: Block
+    row: int
+
+    @property
+    def colw( self ):
+        return self.block.colw
 
     def x( self, index ):
-        return (index - self.first) * self.colw
+        return self.block.rowcol(index)[1] * self.block.colw
 
     def indexes( self ):
-        return range(self.first, self.first + self.count)
+        b = self.block
+        return [ i for i in (b.at(self.row, c) for c in range(b.ncols()))
+                 if i is not None ]
 
 
 BORDER = "border"
@@ -41,25 +80,26 @@ class Page:
     def rows( self ):
         return [ l for l in self.lines if l is not BORDER ]
 
+    def blocks( self ):
+        seen = []
+        for r in self.rows():
+            if not seen or seen[-1] is not r.block:
+                seen.append(r.block)
+        return seen
+
     def first( self ):
-        rows = self.rows()
-        return rows[0].first if rows else 0
+        blocks = self.blocks()
+        return blocks[0].first if blocks else 0
 
     def count( self ):
-        return sum(r.count for r in self.rows())
+        return sum(b.count for b in self.blocks())
 
 
-def _section_rows( first, widths, width ):
-    """Rows for one section: entries first .. first+len(widths)-1."""
-    if not widths:
-        return []
+def _section_shape( widths, width ):
+    """Column width and most columns for a section's names."""
     maxw = min(max(widths + [1]), max(width - GAP, 1))
     colw = maxw + GAP
-    ncols = max(1, width // colw)
-    rows = []
-    for start in range(0, len(widths), ncols):
-        rows.append(Row(first + start, min(ncols, len(widths) - start), colw))
-    return rows
+    return (colw, max(1, width // colw))
 
 
 class RowLayout:
@@ -71,32 +111,47 @@ class RowLayout:
         self.height = max(1, height)
         n = len(widths)
         ndirs = max(0, min(ndirs, n))
+        self.n = n
 
-        lines = _section_rows(0, list(widths[:ndirs]), width)
-        files = _section_rows(ndirs, list(widths[ndirs:]), width)
-        if lines and files and self.height > 1:
-            lines.append(BORDER)
-        lines += files
-
-        # Cut into pages. A border never ends a page: it would separate
-        # nothing from the files on the next one.
         self.pages = []
         page = Page()
-        for line in lines:
-            if len(page.lines) == self.height \
-                    or (line is BORDER and len(page.lines) == self.height - 1):
-                self.pages.append(page)
-                page = Page()
-            page.lines.append(line)
+
+        def room():
+            return self.height - len(page.lines)
+
+        sections = [ (0, list(widths[:ndirs])), (ndirs, list(widths[ndirs:])) ]
+        sections = [ s for s in sections if s[1] ]
+        for (k, (first, ws)) in enumerate(sections):
+            if k > 0 and self.height > 1:
+                # A border never ends a page: it would separate nothing
+                # from the names on the next one.
+                if room() < 2:
+                    self.pages.append(page)
+                    page = Page()
+                page.lines.append(BORDER)
+            (colw, maxcols) = _section_shape(ws, width)
+            done = 0
+            while done < len(ws):
+                if room() == 0:
+                    self.pages.append(page)
+                    page = Page()
+                left = len(ws) - done
+                # Just enough lines to fit what's left in the columns
+                # there are (or what's left of the page).
+                nrows = min(room(), -(-left // maxcols))
+                count = min(left, nrows * maxcols)
+                block = Block(first + done, count, nrows, colw)
+                for r in range(nrows):
+                    page.lines.append(Row(block, r))
+                done += count
         self.pages.append(page)
 
-        # Where each entry is: (page number, Row)
+        # Where each entry is: (page number, Block)
         self.__where = {}
-        for (p, page) in enumerate(self.pages):
-            for row in page.rows():
-                for i in row.indexes():
-                    self.__where[i] = (p, row)
-        self.n = n
+        for (p, pg) in enumerate(self.pages):
+            for b in pg.blocks():
+                for i in range(b.first, b.first + b.count):
+                    self.__where[i] = (p, b)
 
 
     def npages( self ):
@@ -108,18 +163,36 @@ class RowLayout:
 
 
     def x_of( self, index ):
-        (p, row) = self.__where[index]
-        return row.x(index)
+        (p, b) = self.__where[index]
+        return b.rowcol(index)[1] * b.colw
 
 
-    # Movement. Each returns the new index; at an edge it stays put.
-
-    def left( self, index ):
-        return max(0, index - 1) if self.n else index
-
+    # Movement, as in the column layout: it stays on the page, and wraps
+    # round within a block (one section's part of the page). Down and up
+    # cross the border to the other section's block, if it's on the page.
 
     def right( self, index ):
-        return min(self.n - 1, index + 1) if self.n else index
+        """Same line, next column; from the last one, the first."""
+        if index not in self.__where:
+            return index
+        (p, b) = self.__where[index]
+        (r, c) = b.rowcol(index)
+        nxt = b.at(r, c + 1)
+        return nxt if nxt is not None else b.at(r, 0)
+
+
+    def left( self, index ):
+        """Same line, previous column; from the first, the last."""
+        if index not in self.__where:
+            return index
+        (p, b) = self.__where[index]
+        (r, c) = b.rowcol(index)
+        if c > 0:
+            return b.at(r, c - 1)
+        for c in range(b.ncols() - 1, -1, -1):
+            if b.at(r, c) is not None:
+                return b.at(r, c)
+        return index
 
 
     def down( self, index, goalx=None ):
@@ -131,17 +204,26 @@ class RowLayout:
 
 
     def __vertical( self, index, step, goalx ):
-        """The entry in the next row up or down (across the border and
-        page breaks) whose column starts nearest goalx, by default this
-        entry's own. Ties go left."""
+        """Next or previous name in the column. Past the end of it: into
+        the next or previous block on the page, in the column whose start
+        is nearest goalx (by default this one's own; ties go left), or
+        if there isn't one, round to the other end of this column."""
         if index not in self.__where:
             return index
-        rows = [ r for page in self.pages for r in page.rows() ]
-        (p, row) = self.__where[index]
-        k = next(j for (j, r) in enumerate(rows) if r is row) + step
-        if k < 0 or k >= len(rows):
-            return index
-        if goalx is None:
-            goalx = row.x(index)
-        target = rows[k]
-        return min(target.indexes(), key=lambda i: (abs(target.x(i) - goalx), i))
+        (p, b) = self.__where[index]
+        (r, c) = b.rowcol(index)
+        nxt = b.at(r + step, c)
+        if nxt is not None:
+            return nxt
+        blocks = self.pages[p].blocks()
+        k = next(j for (j, x) in enumerate(blocks) if x is b) + step
+        if 0 <= k < len(blocks):
+            target = blocks[k]
+            if goalx is None:
+                goalx = c * b.colw
+            col = min(range(target.ncols()),
+                      key=lambda cc: (abs(cc * target.colw - goalx), cc))
+            column = target.column(col)
+            return column[0] if step > 0 else column[-1]
+        column = b.column(c)
+        return column[0] if step > 0 else column[-1]

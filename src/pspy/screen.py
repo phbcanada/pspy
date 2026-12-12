@@ -264,7 +264,7 @@ class screen:
         self.__myColWidth   = 1
         self.__myNColumns   = 1
         self.__myPageEnd    = 0
-        # The row layout (see layout.py) when rowLayout is set; None for
+        # The sectioned layout (see layout.py) when rowLayout is set; None for
         # the column layout. The goal keeps the column j/k aim for, so
         # going down and back up returns to the same entry.
         self.rowLayout      = False
@@ -901,7 +901,7 @@ class screen:
         
 
     def __rowMove( self, how ):
-        """Move in the row layout: how(layout, index) gives the new index."""
+        """Move in the sectioned layout: how(layout, index) gives the new index."""
         current = self.getCurrentIndex()
         self.__setAbsolute( how(self.__myRows, current) )
 
@@ -1187,7 +1187,7 @@ class screen:
 
 
     def __drawRows( self, n ):
-        """Draw this page of the row layout; returns the cursor position."""
+        """Draw this page of the sectioned layout; returns the cursor position."""
         global _window
         (h, w) = _window.getmaxyx()
         pages = self.__myRows.pages

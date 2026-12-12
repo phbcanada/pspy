@@ -14,7 +14,8 @@ shell commands on them, with `%` standing for the picked files.
   (`| less`), as the screen has no scrollback
 - "take" and "drop" to carry files from one directory to another
 - `A` hides or shows dot files (names starting with `.`), and `C`
-  switches between columns and rows with directories above the files;
+  switches between one set of columns and a layout with the directories
+  in a section above the files, each with its own column width;
   pspy remembers both
 - every key can be rebound in a TOML config file, including keys that
   run your own shell commands

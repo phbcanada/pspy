@@ -91,7 +91,7 @@ class spy:
         # last, so coming back to one finds its picks where they were.
         self.__myVisited = OrderedDict()
         self.__mySearchString = None
-        self.__myRowLayout = False      # "C": the row layout (layout.py)
+        self.__myRowLayout = False      # "C": the sectioned layout (layout.py)
 
         printnow( 'Maps...' )
         self.__initMaps( config )
@@ -741,7 +741,7 @@ class spy:
         self.__myScreen.rowLayout = self.__myRowLayout
         self.__myScreen.update()        # refit to the new layout
         if self.__myRowLayout:
-            msg = "Rows, directories above files"
+            msg = "Directories above files"
         else:
             msg = "Columns"
         return self.__savedSetting(msg)
