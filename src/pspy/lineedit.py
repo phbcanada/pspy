@@ -140,6 +140,57 @@ def complete_path( text, dirs_only=False ):
 # written "\%".
 _SHELL_SPECIAL = set(" \t\n\\'\"$`&|;<>()*?[]{}#~!%")
 _WORD_BREAKS   = set(";&|<>()=")
+_CMD_BREAKS    = set(";&|(")        # the next word is a command
+# Commands whose next word (after any options) is a command too.
+_PREFIX_COMMANDS = { "sudo", "time", "nohup", "env", "exec", "nice",
+                     "command", "builtin", "xargs", "caffeinate" }
+# Built-ins of sh and csh that aren't also programs on $PATH.
+_BUILTINS = { "alias", "bg", "cd", "dirs", "eval", "exec", "exit", "export",
+              "fg", "jobs", "popd", "pushd", "rehash", "set", "setenv",
+              "source", "ulimit", "umask", "unalias", "unset", "unsetenv" }
+
+_path_cache = {}                    # $PATH directory -> (mtime, names)
+
+
+def _executables( directory ):
+    """Names of the executable files in directory, cached until its
+    modification time changes."""
+    try:
+        mtime = os.stat(directory).st_mtime
+    except OSError:
+        return ()
+    cached = _path_cache.get(directory)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    names = []
+    try:
+        with os.scandir(directory) as entries:
+            for e in entries:
+                try:
+                    if e.is_file() and os.access(e.path, os.X_OK):
+                        names.append(e.name)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    _path_cache[directory] = (mtime, names)
+    return names
+
+
+def complete_command( text ):
+    """Command names starting with text: the executables on $PATH and the
+    shell built-ins, sorted and without duplicates. Hidden names only when
+    text starts with "."; case-insensitive when nothing matches exactly."""
+    names = set(_BUILTINS)
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        names.update(_executables(d or "."))
+    if not text.startswith("."):
+        names = { n for n in names if not n.startswith(".") }
+    matches = [ n for n in names if n.startswith(text) ]
+    if not matches:
+        lower = text.lower()
+        matches = [ n for n in names if n.lower().startswith(lower) ]
+    return sorted(matches, key=lambda n: (n.lower(), n))
 
 
 def _shell_escape( name, quote ):
@@ -160,6 +211,10 @@ def complete_shell_word( text ):
     or inside the quote that's open there, which a file (not a directory,
     so Tab can carry on into it) then closes.
 
+    A word in command position (first on the line, or after ; & | or (,
+    or after sudo, env and the like) with no "/" in it completes to a
+    command name from $PATH instead, see complete_command().
+
     Returns (start, matches) as LineEditor's completer must."""
     start = 0
     chars, raws, quotes = [], [], []    # the word unquoted; each char's
@@ -167,6 +222,8 @@ def complete_shell_word( text ):
     def add( c, i ):
         chars.append(c); raws.append(i); quotes.append(quote)
 
+    is_cmd = True           # the word being read is in command position
+    after_prefix = False    # ...because it follows sudo, env and the like
     quote = None
     i = 0
     while i < len(text):
@@ -192,13 +249,27 @@ def complete_shell_word( text ):
         elif c in "'\"":
             quote = c
         elif c.isspace() or c in _WORD_BREAKS:
+            if chars:
+                word = "".join(chars)
+                if is_cmd and word in _PREFIX_COMMANDS:
+                    after_prefix = True
+                elif not (is_cmd and after_prefix and word.startswith("-")):
+                    is_cmd = after_prefix = False
+            if c in _CMD_BREAKS and not (c == "&" and i and text[i-1] in "<>"):
+                is_cmd, after_prefix = True, False
+            elif not c.isspace():
+                is_cmd = after_prefix = False
             start = i + 1
             chars, raws, quotes = [], [], []
         else:
             add(c, i)
         i += 1
 
-    (cstart, matches) = complete_path("".join(chars))
+    word = "".join(chars)
+    if is_cmd and word and "/" not in word and word[0] not in "~$":
+        return (start, [ _shell_escape(m, None) for m in complete_command(word) ])
+
+    (cstart, matches) = complete_path(word)
     # Replace from just after the "/" that ends the directory part (or
     # from the start of the word), in the quoting in force there.
     if cstart:

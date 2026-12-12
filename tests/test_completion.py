@@ -5,7 +5,8 @@ import curses
 
 import pytest
 
-from pspy.lineedit import ACCEPT, LineEditor, complete_path, complete_shell_word
+from pspy.lineedit import (ACCEPT, LineEditor, complete_command, complete_path,
+                           complete_shell_word)
 
 
 def feed(ed, *keys):
@@ -160,6 +161,63 @@ def test_shell_completion_in_the_editor(awkward):
     ed = LineEditor("vi My", completer=complete_shell_word)
     feed(ed, "\t", "\t")
     assert ed.text == "vi My\\ Docs/it\\'s\\ 50\\%.txt"
+
+
+@pytest.fixture
+def bin_path(awkward, monkeypatch):
+    bins = [awkward / "bin1", awkward / "bin2"]
+    for d in bins:
+        d.mkdir()
+    for d, name in ((bins[0], "gitk"), (bins[0], "grep"), (bins[1], "git"),
+                    (bins[1], "grep"), (bins[1], ".gizmo"), (bins[1], "Gnu")):
+        (d / name).write_text("x")
+        (d / name).chmod(0o755)
+    (bins[1] / "gimme").write_text("not executable")
+    (bins[1] / "gadir").mkdir()
+    monkeypatch.setenv("PATH", ":".join(str(d) for d in bins))
+    return bins
+
+
+def test_complete_command_searches_path(bin_path):
+    assert complete_command("gi") == ["git", "gitk"]
+    assert complete_command("gr") == ["grep"]           # one, though twice
+    assert complete_command("ga") == []                  # a directory
+    assert complete_command(".gi") == [".gizmo"]
+    assert complete_command("GR") == ["grep"]            # case fallback
+    assert complete_command("gn") == ["Gnu"]
+    assert complete_command("cd") == ["cd"]              # a built-in
+
+
+def test_complete_command_sees_new_programs(bin_path):
+    assert complete_command("gl") == []
+    (bin_path[0] / "glow").write_text("x")
+    (bin_path[0] / "glow").chmod(0o755)
+    import os
+    st = os.stat(bin_path[0])
+    os.utime(bin_path[0], (st.st_atime, st.st_mtime + 10))
+    assert complete_command("gl") == ["glow"]
+
+
+def test_shell_completes_commands_in_command_position(bin_path):
+    assert complete_shell_word("gi") == (0, ["git", "gitk"])
+    assert complete_shell_word("  gi") == (2, ["git", "gitk"])
+    assert complete_shell_word("ls; gi") == (4, ["git", "gitk"])
+    assert complete_shell_word("ls && gi") == (6, ["git", "gitk"])
+    assert complete_shell_word("ls |gi") == (4, ["git", "gitk"])
+    assert complete_shell_word("(gi") == (1, ["git", "gitk"])
+    assert complete_shell_word("sudo gi") == (5, ["git", "gitk"])
+    assert complete_shell_word("sudo -E env -i gr") == (15, ["grep"])
+
+
+def test_shell_completes_files_elsewhere(bin_path):
+    assert complete_shell_word("ls al") == (3, ["alfile", "alpha/"])
+    assert complete_shell_word("ls >al") == (4, ["alfile", "alpha/"])
+    assert complete_shell_word("ls 2>&al") == (6, ["alfile", "alpha/"])
+    assert complete_shell_word("sudo ls -l al") == (11, ["alfile", "alpha/"])
+    assert complete_shell_word("al/") == (3, [])         # a path, not a command
+    assert complete_shell_word("./al") == (2, ["alfile", "alpha/"])
+    assert complete_shell_word("") == (0, ["alfile", "alpha/", "Alps/", "beta/",
+                                           "bin1/", "bin2/", "My\\ Docs/"])
 
 
 class FakeDisplay:
