@@ -1145,7 +1145,7 @@ class spy:
         ok = True
         try:
             if os.path.isfile(filename):
-                shutil.copyfile(filename, target)
+                shutil.copy2(filename, target)
             else:
                 ok = False
         except:
@@ -1171,7 +1171,7 @@ class spy:
                     shutil.move( path, filename )
                     count += 1
             except:
-                printnow("\r\nCount not drop %s" % filename)
+                printnow("\r\nCould not drop %s" % filename)
                 ok = False
 
         if not ok:
@@ -1221,7 +1221,7 @@ class spy:
                 os.unlink(path)
                 count += 1
             except:
-                self.__myScreen.putmsg("Count not empty %s" % filename)
+                self.__myScreen.putmsg("Could not empty %s" % filename)
                 ok = False
         if not ok:
             self.__myScreen.pause()
